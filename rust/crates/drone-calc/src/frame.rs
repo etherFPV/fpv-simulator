@@ -4,57 +4,109 @@ use crate::drive::param;
 use crate::physics::at;
 use crate::{CalcError, Piece, part_mass};
 use drone_spec::{Assembly, CORNERS, Kind, Part, Quantity, Shape, Sheet};
+use std::f64::consts::PI;
 
-/// Bras, du centre du châssis à l'axe du moteur, posé contre la base du moteur.
+/// Bras : une barre, de l'attache sur le corps à l'axe du moteur, et au bout une platine ronde de
+/// même épaisseur. Leur dessus touche la base du moteur.
+///
+/// Matière commune : elle appartient à la platine, entière. La barre s'arrête donc avant l'axe, là
+/// où son aire vaut celle qui dépasse de la platine. Surface et masse sont exactes ; seul le
+/// contour de la coupe, un arc, devient un trait droit.
 #[derive(Clone, Copy, Debug)]
 pub struct Arm {
-    /// Boîte : longueur, largeur, épaisseur.
-    pub piece: Piece,
-    /// Milieu de la partie qui dépasse du corps et du moteur.
-    pub free_pos_m: [f64; 3],
-    /// Aire de cette partie, vue le long de chaque axe du drone.
-    pub free_m2: [f64; 3],
+    pub bar: Piece,
+    pub plate: Piece,
+    /// Barre puis platine : milieu de ce qui prend l'air, et aire vue le long de chaque axe du
+    /// drone. Ni ce que cache le corps, ni ce que le moteur couvre vu de dessus.
+    pub free: [([f64; 3], [f64; 3]); 2],
+}
+
+/// Aire commune à une barre qui finit au centre d'un disque, et à ce disque.
+fn shared(width: f64, radius: f64) -> f64 {
+    let h = (width / 2.0).min(radius);
+    h * (radius * radius - h * h).sqrt() + radius * radius * (h / radius).asin()
 }
 
 /// Dans l'ordre de `CORNERS` ; vide si la fiche du châssis ne décrit pas de bras.
-pub fn arms(a: &Assembly) -> Vec<Arm> {
+pub fn arms(a: &Assembly) -> Result<Vec<Arm>, CalcError> {
     let (body, frame) = at(a, "frame");
+    if !frame.params.contains_key("arm_kg_m") {
+        return Ok(vec![]);
+    }
     let get = |name| param(frame, name).map(|q| q.v);
-    let (Ok(width), Ok(thick), Ok(kg_m)) =
-        (get("arm_width_m"), get("arm_thickness_m"), get("arm_kg_m"))
-    else {
-        return vec![];
-    };
+    let (width, thick) = (get("arm_width_m")?, get("arm_thickness_m")?);
+    let kg_m2 = get("arm_kg_m")? / width;
+    let root = [get("arm_root_x_m")?, get("arm_root_y_m")?];
+    let radius = get("arm_plate_radius_m")?;
     let half = Piece::new(body, frame, 0.0).half_extent();
-    let one = |corner| {
-        let (placed, motor) = at(a, &format!("motor.{corner}"));
+    let cut = shared(width, radius) / width;
+
+    let one = |corner: &str| {
+        let slot = format!("motor.{corner}");
+        let (placed, motor) = at(a, &slot);
         let motor_half = Piece::new(placed, motor, 0.0).half_extent();
-        let [x, y] = [0, 1].map(|k| placed.pos_m[k] - body.pos_m[k]);
-        let length = x.hypot(y);
-        let (ux, uy) = (x / length, y / length);
+        let end = [0, 1].map(|k| placed.pos_m[k] - body.pos_m[k]);
+        let sides = [corner.starts_with("front"), corner.ends_with("left")];
+        let foot = [0, 1].map(|k| if sides[k] { root[k] } else { -root[k] });
+        let gap = [end[0] - foot[0], end[1] - foot[1]];
+        let length = gap[0].hypot(gap[1]);
+        let (near, attach) = (end[0].hypot(end[1]), foot[0].hypot(foot[1]));
+        if near <= attach || length <= radius {
+            return Err(CalcError {
+                code: "ARM",
+                what: slot,
+                reason: format!(
+                    "à {:.1} mm du centre, trop près de l'attache de son bras, à {:.1} mm",
+                    near * 1e3,
+                    attach * 1e3
+                ),
+                suggest: None,
+            });
+        }
+        let u = gap.map(|g| g / length);
         let along = |d: f64| {
             let z = placed.pos_m[2] - motor_half[2] - thick / 2.0;
-            [body.pos_m[0] + d * ux, body.pos_m[1] + d * uy, z]
+            let [x, y] = [0, 1].map(|k| body.pos_m[k] + foot[k] + d * u[k]);
+            [x, y, z]
         };
-        // Où le bras sort du corps, vu de dessus.
-        let out = (half[0] / ux.abs()).min(half[1] / uy.abs());
-        let free = (length - motor_half[0] - out).max(0.0);
-        Arm {
-            piece: Piece {
-                mass_kg: kg_m * length,
+        // Longueur hors du corps, vue de dessus.
+        let edge = |k: usize| (half[k] - foot[k] * u[k].signum()) / u[k].abs();
+        let out = edge(0).min(edge(1)).min(length);
+        let open = length - out;
+        // Rond du moteur ou de la platine, le plus grand : la barre n'y prend plus l'air de dessus.
+        let round = radius.max(motor_half[0]);
+        let side = |k: usize| thick * (open * u[k].abs() - radius).max(0.0);
+        let top = (open * width - shared(width, round)).max(0.0);
+        let rim = thick * 2.0 * radius;
+        Ok(Arm {
+            bar: Piece {
+                mass_kg: kg_m2 * width * (length - cut),
                 shape: Shape::Box {
-                    size_m: [length, width, thick],
+                    size_m: [length - cut, width, thick],
                 },
-                pos_m: along(length / 2.0),
-                rot_deg: [0.0, 0.0, uy.atan2(ux).to_degrees()],
+                pos_m: along((length - cut) / 2.0),
+                rot_deg: [0.0, 0.0, u[1].atan2(u[0]).to_degrees()],
             },
-            free_pos_m: along(out + free / 2.0),
-            free_m2: [
-                free * uy.abs() * thick,
-                free * ux.abs() * thick,
-                free * width,
+            plate: Piece {
+                mass_kg: kg_m2 * PI * radius * radius,
+                shape: Shape::Cylinder {
+                    radius_m: radius,
+                    height_m: thick,
+                },
+                pos_m: along(length),
+                rot_deg: [0.0; 3],
+            },
+            free: [
+                (
+                    along((out + (length - round).max(out)) / 2.0),
+                    [side(1), side(0), top],
+                ),
+                (
+                    along(length),
+                    [rim, rim, PI * (round * round - motor_half[0].powi(2))],
+                ),
             ],
-        }
+        })
     };
     CORNERS.into_iter().map(one).collect()
 }
@@ -62,12 +114,15 @@ pub fn arms(a: &Assembly) -> Vec<Arm> {
 /// Masse d'une pièce posée : celle du châssis comprend ses bras.
 pub fn mounted_mass(a: &Assembly, part: &Part) -> Result<Quantity, CalcError> {
     let own = part_mass(part)?;
-    let arms = arms(a);
-    if part.kind != Kind::Frame || arms.is_empty() {
+    if part.kind != Kind::Frame {
+        return Ok(own);
+    }
+    let arms = arms(a)?;
+    if arms.is_empty() {
         return Ok(own);
     }
     let arms = Quantity {
-        v: arms.iter().map(|arm| arm.piece.mass_kg).sum(),
+        v: (arms.iter().map(|arm| arm.bar.mass_kg + arm.plate.mass_kg)).sum(),
         ..param(part, "arm_kg_m")?
     };
     Ok(Quantity::sum([own, arms]))
@@ -81,7 +136,7 @@ pub enum Layout {
     DeadCat,
 }
 
-/// Forme d'un châssis : disposition, et longueur des bras du centre à l'axe du moteur.
+/// Forme d'un châssis : disposition, et distance du centre à l'axe du moteur, à l'avant et à l'arrière.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Form {
     pub layout: Layout,

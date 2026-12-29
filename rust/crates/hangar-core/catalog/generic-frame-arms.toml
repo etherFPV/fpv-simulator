@@ -4,13 +4,18 @@ id = "frame/generic-arms"
 kind = "frame"
 
 [params]
-# Corps seul : 130 g en tout, comme `frame/generic`, moins quatre bras de 110,3 mm.
-mass_kg = { v = 0.08896, src = "suppose", sigma = 0.2 }
+# Corps seul : 130 g en tout, comme `frame/generic`, moins les quatre bras du X de départ.
+mass_kg = { v = 0.092635, src = "suppose", sigma = 0.2 }
 mount_mm = { v = 16, src = "suppose", sigma = 0 }
 arm_width_m = { v = 0.012, src = "suppose", sigma = 0.1, ref = "largeur" }
 arm_thickness_m = { v = 0.005, src = "suppose", sigma = 0.1, ref = "epaisseur" }
 # Largeur × épaisseur × 1 550 kg/m³ (0,056 lb/in³).
 arm_kg_m = { v = 0.0930, src = "suppose", sigma = 0.15, ref = "carbone" }
+# Vis du corps : plus près du centre, un bras traverserait l'ESC.
+arm_root_x_m = { v = 0.029, src = "suppose", sigma = 0.2 }
+arm_root_y_m = { v = 0.017, src = "suppose", sigma = 0.2 }
+# Rayon du cercle des vis du moteur, 8 mm, et 3,2 mm de matière autour.
+arm_plate_radius_m = { v = 0.0112, src = "suppose", sigma = 0.1 }
 
 [shape]
 kind = "box"

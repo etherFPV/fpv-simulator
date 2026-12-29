@@ -49,7 +49,7 @@ fn refusals(b: &Build) -> Vec<Finding> {
 #[test]
 fn a_frame_without_arms_is_unchanged() {
     let b = on_frame("frame/generic");
-    assert!(arms(&b.assembly()).is_empty());
+    assert!(arms(&b.assembly()).unwrap().is_empty());
     let body = params(&b).body;
     close(body.mass_kg, 0.672, 1e-12);
     let inertia = [0, 1, 2].map(|k| body.inertia_kg_m2[k][k]);
@@ -65,73 +65,134 @@ fn a_frame_without_arms_is_unchanged() {
     }
 }
 
+/// Attache et rayon de la platine de la fiche.
+const ROOT: [f64; 2] = [0.029, 0.017];
+const PLATE: f64 = 0.0112;
+
 #[test]
-fn an_arm_goes_from_the_center_to_its_motor() {
-    let b = shaped(Layout::DeadCat, 0.115, 0.105);
-    let a = b.assembly();
-    let all = arms(&a);
+fn an_arm_goes_from_its_screws_to_its_motor() {
+    let a = shaped(Layout::DeadCat, 0.115, 0.105).assembly();
+    let all = arms(&a).unwrap();
     assert_eq!(all.len(), 4);
     for (arm, corner) in all.iter().zip(drone_spec::CORNERS) {
-        let (motor, _) = (a.placed())
-            .find(|(p, _)| p.slot == format!("motor.{corner}"))
-            .unwrap();
-        let Shape::Box { size_m } = arm.piece.shape else {
+        let slot = format!("motor.{corner}");
+        let motor = a.placed().find(|(p, _)| p.slot == slot).unwrap().0.pos_m;
+        let base = motor[2] - 0.010;
+        assert_eq!(arm.plate.pos_m[..2], motor[..2]);
+        close(arm.plate.pos_m[2] + 0.0025, base, 1e-12);
+        close(arm.bar.pos_m[2] + 0.0025, base, 1e-12);
+
+        let Shape::Box { size_m } = arm.bar.shape else {
             panic!("boîte attendue")
         };
-        let (sin, cos) = arm.piece.rot_deg[2].to_radians().sin_cos();
-        // Le bout est sous l'axe du moteur, et la face du bras touche sa base.
+        let (sin, cos) = arm.bar.rot_deg[2].to_radians().sin_cos();
         for (k, dir) in [cos, sin].into_iter().enumerate() {
-            close(2.0 * arm.piece.pos_m[k], motor.pos_m[k], 1e-12);
-            close(size_m[0] * dir, motor.pos_m[k], 1e-12);
+            // Un bout sur les vis du corps, du côté du moteur.
+            let foot = arm.bar.pos_m[k] - dir * size_m[0] / 2.0;
+            close(foot, ROOT[k] * motor[k].signum(), 1e-12);
+            // Dans l'axe du moteur.
+            let far = (motor[0] - ROOT[0] * motor[0].signum())
+                .hypot(motor[1] - ROOT[1] * motor[1].signum());
+            close(foot + dir * far, motor[k], 1e-12);
         }
-        close(
-            arm.piece.pos_m[2] + size_m[2] / 2.0,
-            motor.pos_m[2] - 0.010,
-            1e-12,
-        );
-        let expected = if corner.starts_with("front") {
-            0.115
-        } else {
-            0.105
-        };
-        close(size_m[0], expected, 1e-4);
     }
 }
 
-/// À la main : bras de 78·√2 mm, à 93 g/m.
+/// Le contour réel, barre jusqu'à l'axe et platine ronde, découpé en petits carrés.
+/// Rend l'aire, l'aire hors du corps et du moteur, puis les moments ∫x² et ∫y².
+fn counted() -> [f64; 4] {
+    const STEP: f64 = 5e-5;
+    let far = [0.078 - ROOT[0], 0.078 - ROOT[1]];
+    let length = far[0].hypot(far[1]);
+    let u = far.map(|v| v / length);
+    let mut sums = [0.0; 4];
+    for i in 0..2000 {
+        for j in 0..2000 {
+            let [x, y] = [i, j].map(|n| (f64::from(n) + 0.5) * STEP);
+            let (dx, dy) = (x - ROOT[0], y - ROOT[1]);
+            let (along, across) = (dx * u[0] + dy * u[1], dy * u[0] - dx * u[1]);
+            let bar = (0.0..=length).contains(&along) && across.abs() <= 0.006;
+            let axis = (x - 0.078).hypot(y - 0.078);
+            if !bar && axis > PLATE {
+                continue;
+            }
+            let cell = STEP * STEP;
+            // Le corps coupe la barre tout droit, à la sortie de son milieu.
+            let out = along > (0.0225 - ROOT[1]) / u[1];
+            sums[0] += cell;
+            sums[1] += if out && axis > 0.014 { cell } else { 0.0 };
+            sums[2] += cell * x * x;
+            sums[3] += cell * y * y;
+        }
+    }
+    sums
+}
+
 #[test]
-fn arms_count_in_mass_inertia_and_drag() {
+fn shared_matter_counts_once() {
     let b = shaped(Layout::X, START, START);
     let a = b.assembly();
-    let length = 0.078 * 2_f64.sqrt();
+    let [area, open, xx, yy] = counted();
+    let kg_m2 = 0.093 / 0.012;
     let frame = a.placed().find(|(p, _)| p.slot == "frame").unwrap().1;
     let whole = mounted_mass(&a, frame).unwrap().v;
-    close(whole, 0.08896 + 4.0 * 0.093 * length, 1e-12);
+    let arms = 4.0 * kg_m2 * area;
+    // Quatre bras de 9,3 g, au centième de gramme.
+    close(whole, 0.092635 + arms, 1e-5);
+    close(whole, 0.130, 1e-5);
     let lines = a.placed().map(|(_, p)| mounted_mass(&a, p).unwrap().v);
     close(lines.sum(), weigh(&b).mass.v, 1e-12);
 
     // Les mêmes bras sans poids : l'écart d'inertie en lacet est le leur, plus celui du décalage
-    // du centre de gravité, nul ici en y et connu en x.
+    // du centre de gravité.
     let mut light = b.clone();
-    light.set("frame/generic-arms", "arm_kg_m", 1e-9);
+    light.set("frame/generic-arms", "arm_kg_m", 0.001);
+    let share = 1.0 - 0.001 / 0.093;
     let (full, bare) = (weigh(&b), weigh(&light));
-    let arm = 0.093 * length;
-    let own = 4.0 * arm * (length * length / 3.0 + 0.012 * 0.012 / 12.0);
     let shift = |m: &MassProps| m.mass.v * m.cg_m[0] * m.cg_m[0];
-    close(
-        full.inertia_kg_m2[2][2] - bare.inertia_kg_m2[2][2],
-        own - shift(&full) + shift(&bare),
-        1e-10,
-    );
+    let gap = full.inertia_kg_m2[2][2] - bare.inertia_kg_m2[2][2];
+    let own = 4.0 * kg_m2 * (xx + yy) * share;
+    let expected = own - shift(&full) + shift(&bare);
+    // La coupe droite à la place de l'arc, et le pas de la grille : un millième.
+    close(gap / expected, 1.0, 1e-3);
 
-    // Dehors : du corps, 22,5 mm de demi-largeur, au moteur, 14 mm de rayon.
-    let free = length - 0.0225 * 2_f64.sqrt() - 0.014;
+    // De dessus, rien sous le moteur ni dans le corps. De face et de côté : la barre jusqu'à la
+    // platine, puis toute la platine.
     let old = params(&on_frame("frame/generic")).body.cda_m2;
     let new = params(&b).body.cda_m2;
-    let side = 4.0 * free * 0.005 / 2_f64.sqrt();
-    for (k, extra) in [side, side, 4.0 * free * 0.012].into_iter().enumerate() {
-        close(new[k] - old[k], extra, 1e-12);
+    close((new[2] - old[2]) / (4.0 * open), 1.0, 2e-3);
+    let out = (0.0225 - ROOT[1]) / (0.078 - ROOT[1]);
+    let front = 0.005 * ((0.078 - ROOT[1]) * (1.0 - out) + PLATE);
+    let side = 0.005 * ((0.078 - ROOT[0]) * (1.0 - out) + PLATE);
+    close(new[0] - old[0], 4.0 * front, 1e-12);
+    close(new[1] - old[1], 4.0 * side, 1e-12);
+}
+
+/// Platine plus large que le moteur : seul l'anneau qui dépasse s'ajoute, vu de dessus.
+#[test]
+fn a_wide_plate_shows_around_the_motor() {
+    let top = |radius: f64| {
+        let mut b = shaped(Layout::X, START, START);
+        b.set("frame/generic-arms", "arm_plate_radius_m", radius);
+        params(&b).body.cda_m2[2]
+    };
+    // Cachée sous le moteur, sa taille ne compte pas.
+    close(top(0.010), top(0.0139), 1e-12);
+    let ring = std::f64::consts::PI * (0.018 * 0.018 - 0.014 * 0.014);
+    let gain = (top(0.018) - top(0.014)) / 4.0;
+    // Moins ce que l'anneau recouvre de la barre, large de 12 mm sur 4 mm environ.
+    close(gain, ring - 0.012 * 0.0042, 2e-6);
+}
+
+#[test]
+fn a_motor_on_its_own_screws_is_refused() {
+    let tried = |m: f64| shaped(Layout::X, m, START).try_physics();
+    // Attache à 33,6 mm du centre : moteur en deçà, puis platine posée sur les vis du corps.
+    for length in [0.020, 0.038] {
+        let e = tried(length).unwrap_err();
+        assert_eq!((e.code, e.what.as_str()), ("ARM", "motor.front_right"));
     }
+    assert!(tried(0.060).is_ok());
 }
 
 #[test]
@@ -147,9 +208,9 @@ fn each_setting_moves_the_right_value() {
     // Bras arrière plus longs : équilibre vers l'arrière.
     let rear = weigh(&shaped(Layout::X, START, 0.120));
     assert!(rear.mass.v > x.mass.v && rear.cg_m[0] < x.cg_m[0]);
-    // Étiré, à longueur égale : même masse, plus vif en roulis, moins en tangage.
+    // Étiré, à diagonale égale : même masse à 1 g près, l'attache étant fixe ; plus vif en roulis, moins en tangage.
     let long = weigh(&shaped(Layout::StretchedX, START, START));
-    close(long.mass.v, x.mass.v, 1e-5);
+    close(long.mass.v, x.mass.v, 1e-3);
     assert!(diagonal(&long)[0] < base[0] && diagonal(&long)[1] > base[1]);
     // DeadCat : l'avant s'écarte et recule.
     let cat = weigh(&shaped(Layout::DeadCat, START, START));

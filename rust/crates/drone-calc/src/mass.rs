@@ -123,7 +123,7 @@ pub fn mass(a: &Assembly) -> Result<MassProps, CalcError> {
         };
         pieces.push(Piece::new(placed, part, part_mass(part)?.v + extra));
     }
-    pieces.extend(arms(a).iter().map(|arm| arm.piece));
+    pieces.extend(arms(a)?.iter().flat_map(|arm| [arm.bar, arm.plate]));
     let (cg_m, inertia_kg_m2) = balance(&pieces);
     Ok(MassProps {
         mass: total,

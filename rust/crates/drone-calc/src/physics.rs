@@ -1,6 +1,6 @@
 //! Fiche physique complète d'un montage : conception de l'atelier, section 6.
 use crate::drive::{ADVANCE, RHO_REF, param};
-use crate::{CalcError, Drive, arms, boxes, drive, mass};
+use crate::{Arm, CalcError, Drive, arms, boxes, drive, mass};
 use content_id::ContentId;
 use drone_params::{
     Battery, BfRequired, Body, BoxShape, Camera, Chemistry, DroneParams, File, Identity, Motor,
@@ -146,7 +146,7 @@ pub fn physics(
     let placed = |slot: &str| from_cg(at(a, slot).0.pos_m);
     let all_boxes = boxes(a, m.cg_m);
 
-    let body = body(a, &m, &all_boxes, placed("fc"), &mut notes);
+    let body = body(a, &m, &all_boxes, &arms(a)?, placed("fc"), &mut notes);
     let battery = battery(a, &mut notes)?;
 
     // Un nom par couple moteur-hélice, dans l'ordre des rotors : renommer une pièce ne change rien.
@@ -246,6 +246,7 @@ fn body(
     a: &Assembly,
     m: &crate::MassProps,
     boxes: &[BoxShape],
+    arms: &[Arm],
     imu_pos_m: [f64; 3],
     notes: &mut Notes,
 ) -> Body {
@@ -255,10 +256,9 @@ fn body(
         let [x, y, z] = b.half_m;
         (b.pos_m, [4.0 * y * z, 4.0 * x * z, 4.0 * x * y])
     });
-    let arms = arms(a).into_iter().map(|arm| -> Seen {
-        let pos_m = std::array::from_fn(|k| arm.free_pos_m[k] - m.cg_m[k]);
-        (pos_m, arm.free_m2)
-    });
+    let free = arms.iter().flat_map(|arm| arm.free);
+    let arms =
+        free.map(|(pos, areas)| -> Seen { (std::array::from_fn(|k| pos[k] - m.cg_m[k]), areas) });
     let seen: Vec<Seen> = boxes.chain(arms).collect();
     let sum = |f: &dyn Fn(&Seen) -> f64| seen.iter().map(f).sum::<f64>();
     let total = sum(&|(_, areas)| areas.iter().sum());
