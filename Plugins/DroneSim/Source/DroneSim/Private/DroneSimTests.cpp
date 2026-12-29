@@ -11,6 +11,7 @@
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneSimTuner.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
@@ -383,7 +384,18 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Sim->HandleGame(Lap);
 	Sim->HandleGame(Lap);
 	TestEqual(TEXT("deuxième tour du vol"), Sim->GetLap().Number, 2u);
+	// L'avertissement est aussitôt remplacé par un autre message : la note reste.
+	DsEvent Open = {}, Next = {};
+	Open.kind = DS_EVENT_NETWORK;
+	Open.object = DS_NETWORK_OPEN;
+	Next.kind = DS_EVENT_FC_SILENT;
+	const FString Ports = DroneSim::Said(TEXT("note.ports"), Sim->GetFlightView().bEnglish);
+	TestFalse(TEXT("ports fermés"), Sim->GetNotice().Contains(Ports));
+	Sim->HandleEvent(Open);
+	Sim->HandleEvent(Next);
+	TestTrue(TEXT("ports ouverts, dit tout le vol"), Sim->GetNotice().Contains(Ports));
 	Sim->StopFlight();
+	TestFalse(TEXT("vol suivant : rien de l'ancien"), Sim->GetNotice().Contains(Ports));
 	TestEqual(TEXT("plus de tour"), Sim->GetLap().Number, 0u);
 	// Un vol met une seconde à se fermer : ouvrir puis quitter les réglages n'attend pas. Drone absent : aucun Betaflight, aucun fichier.
 	Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing]

@@ -453,7 +453,7 @@ fn run(
             config,
             Start {
                 weather: weather.clone(),
-                game: None,
+                ..Start::default()
             },
             None,
             Box::new(pilot),

@@ -1,11 +1,11 @@
 //! Réglages Betaflight vus des menus, sans vol ni session. Betaflight reste un programme séparé,
 //! lancé le temps de chaque demande.
 use crate::catalog::World;
-use crate::session::{Failure, check_drone, text};
+use crate::session::{Failure, check_drone, isolated, text};
 use crate::types::*;
 use drone_bf_link::{
-    AngleSwitch, AxisRates, EepromStore, LinkError, Preset, Rates, RatesType, Required, SitlPaths,
-    ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
+    AngleSwitch, AxisRates, EepromStore, LinkError, Network, Preset, Rates, RatesType, Required,
+    SitlPaths, ThrottleLimit, Tuning, TuningError, TuningState, VersionReason,
 };
 use drone_runtime::catalog::DroneContent;
 use std::path::PathBuf;
@@ -47,7 +47,14 @@ impl DsTuner {
     }
 
     pub fn open(drone: DroneContent, elf: PathBuf, workdir: PathBuf) -> Result<Self, Failure> {
+        let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
         let bench = Bench {
+            // Sans isolement, l'écran le dit.
+            network: match Network::own() {
+                Ok(own) => Some(own),
+                Err(_) if forced => None,
+                Err(_) => Some(Network::Shared),
+            },
             required: Required {
                 yaw_motors_reversed: drone.params.bf_required.yaw_motors_reversed,
             },
@@ -61,7 +68,7 @@ impl DsTuner {
         let (orders, received) = channel();
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
-            view: Mutex::new(empty()),
+            view: Mutex::new(bench.nothing()),
         });
         let seen = shared.clone();
         let thread = std::thread::Builder::new()
@@ -133,6 +140,7 @@ fn empty() -> DsTunerView {
         max: 0,
         done: 0,
         name: [0; 32],
+        open_network: 0,
     }
 }
 
@@ -170,24 +178,37 @@ fn run(mut bench: Bench, shared: &Shared, orders: &Receiver<Order>) {
 }
 
 struct Bench {
+    /// Rien : l'isolement a échoué, et `DRONE_RESEAU=isole` interdit de s'en passer.
+    network: Option<Network>,
     paths: SitlPaths,
     required: Required,
     state: Option<TuningState>,
 }
 
 impl Bench {
+    /// Rien de lu ; l'accès au réseau se sait déjà.
+    fn nothing(&self) -> DsTunerView {
+        DsTunerView {
+            open_network: matches!(self.network, Some(Network::Shared)).into(),
+            ..empty()
+        }
+    }
+
     fn obey(&mut self, order: Order, stop: &dyn Fn() -> bool) -> Result<(), LinkError> {
+        let Some(network) = &self.network else {
+            return Err(LinkError::Cancelled);
+        };
         let (paths, required) = (&self.paths, &self.required);
         let state = match order {
             Order::Apply(wanted) => match &self.state {
-                Some(state) => state.apply(paths, required, &wanted, stop),
+                Some(state) => state.apply(network, paths, required, &wanted, stop),
                 None => Err(LinkError::SettingsChanged),
             },
             Order::Do { action, value } => match action {
-                DS_TUNER_RESET => TuningState::reset(paths, required, stop),
-                DS_TUNER_RESTORE => self.restore(value, stop),
-                DS_TUNER_REPAIR => TuningState::repair(paths, required, stop),
-                _ => TuningState::read(paths, stop),
+                DS_TUNER_RESET => TuningState::reset(network, paths, required, stop),
+                DS_TUNER_RESTORE => self.restore(network, value, stop),
+                DS_TUNER_REPAIR => TuningState::repair(network, paths, required, stop),
+                _ => TuningState::read(network, paths, stop),
             },
         };
         match state {
@@ -198,18 +219,24 @@ impl Bench {
             // L'écran montre alors les vraies valeurs, et le pilote peut recommencer.
             Err(LinkError::SettingsChanged) => {
                 self.state = None;
-                self.state = Some(TuningState::read(paths, stop)?);
+                self.state = Some(TuningState::read(network, paths, stop)?);
                 Err(LinkError::SettingsChanged)
             }
             Err(e) => Err(e),
         }
     }
 
-    fn restore(&self, number: u32, stop: &dyn Fn() -> bool) -> Result<TuningState, LinkError> {
+    fn restore(
+        &self,
+        network: &Network,
+        number: u32,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<TuningState, LinkError> {
         let store = EepromStore::new(&self.paths.workdir);
         let versions = store.versions()?;
         let version = versions.iter().find(|v| v.number == number);
         TuningState::restore(
+            network,
             &self.paths,
             &self.required,
             version.ok_or(LinkError::SettingsChanged)?,
@@ -218,7 +245,7 @@ impl Bench {
     }
 
     fn view(&self, error: Option<&LinkError>) -> DsTunerView {
-        let mut out = empty();
+        let mut out = self.nothing();
         if let Some(state) = &self.state {
             out.has_tuning = 1;
             out.tuning = to_c(&state.tuning);
@@ -237,6 +264,9 @@ impl Bench {
             explain(e, &mut out);
             if matches!(e, LinkError::Io { .. }) && !self.paths.elf.is_file() {
                 out.problem = DS_TUNING_MISSING;
+            }
+            if self.network.is_none() {
+                out.problem = DS_TUNING_NETWORK;
             }
         }
         out
@@ -476,6 +506,7 @@ mod tests {
             "/../../target/tmp/reglages-absent"
         );
         let mut bench = Bench {
+            network: Some(Network::Shared),
             paths: SitlPaths {
                 elf: "/absent".into(),
                 settings: String::new(),

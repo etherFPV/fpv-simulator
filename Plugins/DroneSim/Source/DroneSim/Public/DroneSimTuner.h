@@ -34,6 +34,8 @@ public:
 		/** Changements réussis depuis l'ouverture. */
 		int32 Done = 0;
 		TArray<FVersion> Versions;
+		/** Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant une demande. */
+		bool bOpenNetwork = false;
 	};
 
 	/** S'ouvre dans un autre fil, après Before. À la destruction, OnClose reçoit la fin de l'arrêt de Betaflight. */

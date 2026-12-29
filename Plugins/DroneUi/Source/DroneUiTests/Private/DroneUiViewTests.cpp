@@ -215,6 +215,7 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("betaflight-tenu"), 3, { Down, Down, Down, Down, Accept });
 	Screen(TEXT("betaflight-refus"), 3, {}, Broken);
 	Screen(TEXT("betaflight-occupe"), 3, {}, [](FDroneUiFakeBackend& F) { F.FakeTuner.bBusy = true; F.FakeTuner.bHasTuning = false; });
+	Screen(TEXT("betaflight-reseau"), 3, {}, [](FDroneUiFakeBackend& F) { F.FakeTuner.bOpenNetwork = true; });
 	Screen(TEXT("betaflight-brouillon"), 3, { Accept, Right, Back, Back });
 	Screen(TEXT("betaflight-abime"), 3, { Down, Down, Down, Down, Down });
 	Out.Last().Problem = 6;
@@ -225,7 +226,7 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("versions"), 3, { Down, Down, Down, Accept });
 	Screen(TEXT("versions-tenu"), 3, { Down, Down, Down, Accept, Accept });
 	Screen(TEXT("versions-aucune"), 3, { Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeTuner.Versions.Reset(); });
-	for (int32 i = 2; i <= 15; ++i)
+	for (int32 i = 2; i <= 16; ++i)
 	{
 		Screen(*FString::Printf(TEXT("betaflight-probleme-%d"), i), 3, {});
 		Out.Last().Problem = i;

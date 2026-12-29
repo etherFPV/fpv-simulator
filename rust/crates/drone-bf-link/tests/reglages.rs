@@ -42,7 +42,7 @@ fn debug() -> [f64; 8] {
 #[ignore = "vrai Betaflight"]
 fn rates_are_kept_and_followed_in_every_type() {
     let paths = watched("rates", "ANGLERATE");
-    let mut state = TuningState::read(&paths, &never).unwrap();
+    let mut state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     for kind in RatesType::ALL {
         let mut wanted = state.tuning.clone();
         wanted.rates = Rates::preset(kind, Preset::Sharp);
@@ -51,7 +51,9 @@ fn rates_are_kept_and_followed_in_every_type() {
         (roll.rc_rate, roll.srate, roll.expo) = (rc_rate, srate, expo);
         (pitch.rc_rate, pitch.srate, pitch.expo) = (61, 72, 35);
         (yaw.expo, yaw.limit) = (80, 1500);
-        state = state.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+        state = state
+            .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+            .unwrap();
         assert_eq!(state.tuning, wanted);
 
         let mut rig = Rig::start(&paths, 0.0);
@@ -82,7 +84,7 @@ fn betaflight_shaves_exactly_at_our_bounds() {
         let mut paths = paths("bornes");
         paths.settings += &format!("\nset rates_type = {}\n", kind.name());
         paths.settings += "set roll_rc_rate = 255\nset roll_srate = 255\nset roll_expo = 100\n";
-        let state = TuningState::read(&paths, &never).unwrap();
+        let state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
         let roll = state.tuning.rates.axes[0];
         assert_eq!([roll.rc_rate, roll.srate, roll.expo], kind.limits());
     }
@@ -96,7 +98,7 @@ fn limits_angle_and_throttle_change_the_flight() {
     let mut paths = watched("angle", "ANGLE_MODE");
     // Le banc ignore les moteurs : Betaflight croirait à un décollage incontrôlé et désarmerait.
     paths.settings += "set runaway_takeoff_prevention = OFF\n";
-    let first = TuningState::read(&paths, &never).unwrap();
+    let first = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let mut wanted = first.tuning.clone();
     wanted.angle_limit = 35;
     wanted.angle_p_gain = 80;
@@ -107,7 +109,9 @@ fn limits_angle_and_throttle_change_the_flight() {
         min_us: 1300,
         max_us: 1700,
     });
-    let scaled = first.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let scaled = first
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+        .unwrap();
     assert_eq!(scaled.tuning, wanted);
     let (_, angle, force, [low, high]) = fly(&paths, 6, MID);
     println!("{angle}° à {force} °/s, gaz {low} et {high}");
@@ -116,14 +120,16 @@ fn limits_angle_and_throttle_change_the_flight() {
     clip.throttle_limit = ThrottleLimit::Clip;
     // Ici seulement : Betaflight réduit aussi l'angle avec la vitesse maximale.
     clip.rates.axes.iter_mut().for_each(|a| a.limit = 200);
-    let clipped = scaled.apply(&paths, &REQUIRED, &clip, &never).unwrap();
+    let clipped = scaled
+        .apply(&Network::Shared, &paths, &REQUIRED, &clip, &never)
+        .unwrap();
     let (pushes, _, _, [clip_low, clip_high]) = fly(&paths, 6, MID);
     println!("gaz coupés {clip_low} et {clip_high}");
     // Tournant déjà à 400 °/s, le drone freine s'il est limité à 200, et pousse sinon.
     println!("poussée limitée : {pushes:?}");
     assert!(pushes.iter().all(|p| *p < -0.01));
 
-    let back = clipped.apply(&paths, &REQUIRED, &first.tuning, &never);
+    let back = clipped.apply(&Network::Shared, &paths, &REQUIRED, &first.tuning, &never);
     assert_eq!(back.unwrap().tuning, first.tuning);
     let (pushes, old_angle, old_force, [old_low, old_high]) = fly(&paths, 5, HIGH);
     println!("poussée d'origine : {pushes:?}");
@@ -193,21 +199,25 @@ fn fly(paths: &SitlPaths, channel: usize, pulse: u16) -> ([f32; 3], f64, f64, [f
 #[ignore = "vrai Betaflight"]
 fn a_failed_change_leaves_the_settings_untouched() {
     let paths = paths("intact");
-    let state = TuningState::read(&paths, &never).unwrap();
+    let state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let before = eeprom(&paths);
     let mut wanted = state.tuning.clone();
     wanted.angle_limit = 45;
 
     let mut bad = wanted.clone();
     bad.rates.axes[0].srate = 201;
-    let e = state.apply(&paths, &REQUIRED, &bad, &never).unwrap_err();
+    let e = state
+        .apply(&Network::Shared, &paths, &REQUIRED, &bad, &never)
+        .unwrap_err();
     assert!(matches!(e, LinkError::Tuning(_)), "{e}");
 
     // Contrôle des réglages requis raté sur la copie.
     let reversed = Required {
         yaw_motors_reversed: true,
     };
-    let e = state.apply(&paths, &reversed, &wanted, &never).unwrap_err();
+    let e = state
+        .apply(&Network::Shared, &paths, &reversed, &wanted, &never)
+        .unwrap_err();
     println!("{e}");
     assert!(matches!(e, LinkError::Required(_)), "{e}");
     assert!(eeprom(&paths) == before);
@@ -217,7 +227,9 @@ fn a_failed_change_leaves_the_settings_untouched() {
     for log in ["config.log", "betaflight.log"] {
         let _ = fs::remove_dir_all(&copy);
         let stop = || copy.join(log).exists();
-        let e = state.apply(&paths, &REQUIRED, &wanted, &stop).unwrap_err();
+        let e = state
+            .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &stop)
+            .unwrap_err();
         assert!(matches!(e, LinkError::Cancelled), "{log} : {e}");
         assert!(eeprom(&paths) == before, "{log}");
     }
@@ -229,7 +241,9 @@ fn a_failed_change_leaves_the_settings_untouched() {
         assert!(eeprom(&paths) == before);
         false
     };
-    let applied = state.apply(&paths, &REQUIRED, &wanted, &watch).unwrap();
+    let applied = state
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &watch)
+        .unwrap();
     assert!(looks.get() > 50, "{} regards", looks.get());
     assert_eq!(applied.tuning.angle_limit, 45);
     assert!(eeprom(&paths) != before);
@@ -243,10 +257,15 @@ fn a_failed_change_leaves_the_settings_untouched() {
 
     // `state` date d'avant : l'appliquer effacerait un changement que l'écran n'a pas vu.
     let now = eeprom(&paths);
-    let e = state.apply(&paths, &REQUIRED, &wanted, &never).unwrap_err();
+    let e = state
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+        .unwrap_err();
     assert!(matches!(e, LinkError::SettingsChanged), "{e}");
     assert!(eeprom(&paths) == now);
-    assert_eq!(TuningState::read(&paths, &never).unwrap(), applied);
+    assert_eq!(
+        TuningState::read(&Network::Shared, &paths, &never).unwrap(),
+        applied
+    );
 }
 
 /// Betaflight refuse une ligne : rien n'est remplacé. Un faux Betaflight, car nos bornes
@@ -255,7 +274,7 @@ fn a_failed_change_leaves_the_settings_untouched() {
 #[ignore = "vrai Betaflight"]
 fn a_line_refused_by_betaflight_changes_nothing() {
     let paths = paths("ligne");
-    let state = TuningState::read(&paths, &never).unwrap();
+    let state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let before = eeprom(&paths);
     let mut wanted = state.tuning.clone();
     wanted.angle_limit = 45;
@@ -263,7 +282,9 @@ fn a_line_refused_by_betaflight_changes_nothing() {
         elf: script(&paths.workdir, "echo '###ERROR IN set: INVALID VALUE###'"),
         ..paths.clone()
     };
-    let e = state.apply(&fake, &REQUIRED, &wanted, &never).unwrap_err();
+    let e = state
+        .apply(&Network::Shared, &fake, &REQUIRED, &wanted, &never)
+        .unwrap_err();
     assert!(matches!(e, LinkError::ConfigRejected { ref lines, .. } if lines.len() == 1));
     assert!(eeprom(&paths) == before);
 }
@@ -273,10 +294,12 @@ fn a_line_refused_by_betaflight_changes_nothing() {
 #[ignore = "vrai Betaflight"]
 fn a_file_changed_during_the_check_is_not_overwritten() {
     let paths = paths("croise");
-    let state = TuningState::read(&paths, &never).unwrap();
+    let state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let mut wanted = state.tuning.clone();
     wanted.angle_limit = 45;
-    let other = state.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let other = state
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+        .unwrap();
     let foreign = fs::read(&EepromStore::new(&paths.workdir).versions().unwrap()[1].path).unwrap();
     wanted.angle_limit = 50;
     let relaunch = paths.workdir.join("configuration/betaflight.log");
@@ -288,7 +311,7 @@ fn a_file_changed_during_the_check_is_not_overwritten() {
         false
     };
     let e = other
-        .apply(&paths, &REQUIRED, &wanted, &meddle)
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &meddle)
         .unwrap_err();
     assert!(matches!(e, LinkError::SettingsChanged), "{e}");
     assert!(eeprom(&paths) == foreign);
@@ -299,17 +322,19 @@ fn a_file_changed_during_the_check_is_not_overwritten() {
 #[ignore = "vrai Betaflight"]
 fn original_settings_come_back_even_from_a_damaged_file() {
     let paths = paths("origine");
-    let first = TuningState::read(&paths, &never).unwrap();
+    let first = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let mut wanted = first.tuning.clone();
     wanted.angle_limit = 45;
-    first.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    first
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+        .unwrap();
     let changed = eeprom(&paths);
 
-    let e = TuningState::reset(&paths, &REQUIRED, &|| true).unwrap_err();
+    let e = TuningState::reset(&Network::Shared, &paths, &REQUIRED, &|| true).unwrap_err();
     assert!(matches!(e, LinkError::Cancelled), "{e}");
     assert!(eeprom(&paths) == changed, "annulé : rien n'a changé");
 
-    let back = TuningState::reset(&paths, &REQUIRED, &never).unwrap();
+    let back = TuningState::reset(&Network::Shared, &paths, &REQUIRED, &never).unwrap();
     assert_eq!(back.tuning, first.tuning);
     let versions = EepromStore::new(&paths.workdir).versions().unwrap();
     assert_eq!(versions[0].note.unwrap().1, VersionReason::Reset);
@@ -317,8 +342,8 @@ fn original_settings_come_back_even_from_a_damaged_file() {
 
     let file = paths.workdir.join("eeprom.bin");
     fs::write(&file, "abîmé").unwrap();
-    assert!(TuningState::read(&paths, &never).is_err());
-    let back = TuningState::reset(&paths, &REQUIRED, &never).unwrap();
+    assert!(TuningState::read(&Network::Shared, &paths, &never).is_err());
+    let back = TuningState::reset(&Network::Shared, &paths, &REQUIRED, &never).unwrap();
     assert_eq!(back.tuning, first.tuning);
     let aside = fs::read(paths.workdir.join("eeprom-abimee.bin")).unwrap();
     assert!(aside == "abîmé".as_bytes());
@@ -330,10 +355,12 @@ fn original_settings_come_back_even_from_a_damaged_file() {
 #[ignore = "vrai Betaflight"]
 fn a_change_betaflight_cannot_read_back_never_happened() {
     let paths = paths("relecture");
-    let first = TuningState::read(&paths, &never).unwrap();
+    let first = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let mut wanted = first.tuning.clone();
     wanted.angle_limit = 45;
-    let now = first.apply(&paths, &REQUIRED, &wanted, &never).unwrap();
+    let now = first
+        .apply(&Network::Shared, &paths, &REQUIRED, &wanted, &never)
+        .unwrap();
     let before = eeprom(&paths);
     let store = EepromStore::new(&paths.workdir);
     let versions = store.versions().unwrap();
@@ -350,10 +377,16 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
     for (name, e) in [
         (
             "reprise",
-            TuningState::restore(&mute, &REQUIRED, &versions[1], &never),
+            TuningState::restore(&Network::Shared, &mute, &REQUIRED, &versions[1], &never),
         ),
-        ("réparation", TuningState::repair(&mute, &reversed, &never)),
-        ("origine", TuningState::reset(&mute, &REQUIRED, &never)),
+        (
+            "réparation",
+            TuningState::repair(&Network::Shared, &mute, &reversed, &never),
+        ),
+        (
+            "origine",
+            TuningState::reset(&Network::Shared, &mute, &REQUIRED, &never),
+        ),
     ] {
         let e = e.unwrap_err();
         assert!(matches!(e, LinkError::Crashed { .. }), "{name} : {e}");
@@ -361,10 +394,14 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
         assert_eq!(store.versions().unwrap(), versions, "{name}");
     }
     // Témoin : avec le vrai, la reprise marche.
-    let back = TuningState::restore(&paths, &REQUIRED, &versions[1], &never).unwrap();
+    let back =
+        TuningState::restore(&Network::Shared, &paths, &REQUIRED, &versions[1], &never).unwrap();
     assert_eq!(back.tuning, first.tuning);
     assert_ne!(back.tuning, now.tuning);
-    assert_eq!(TuningState::read(&paths, &never).unwrap(), back);
+    assert_eq!(
+        TuningState::read(&Network::Shared, &paths, &never).unwrap(),
+        back
+    );
 }
 
 /// Une version sans un réglage requis ne se reprend pas : le drone ne volerait plus juste.
@@ -372,16 +409,16 @@ fn a_change_betaflight_cannot_read_back_never_happened() {
 #[ignore = "vrai Betaflight"]
 fn a_version_unfit_to_fly_is_never_restored() {
     let paths = paths("reprise-requise");
-    TuningState::read(&paths, &never).unwrap();
+    TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let reversed = Required {
         yaw_motors_reversed: true,
     };
-    TuningState::repair(&paths, &reversed, &never).unwrap();
+    TuningState::repair(&Network::Shared, &paths, &reversed, &never).unwrap();
     let store = EepromStore::new(&paths.workdir);
     let unfit = store.versions().unwrap()[0].clone();
-    TuningState::repair(&paths, &REQUIRED, &never).unwrap();
+    TuningState::repair(&Network::Shared, &paths, &REQUIRED, &never).unwrap();
     let (before, versions) = (eeprom(&paths), store.versions().unwrap());
-    let e = TuningState::restore(&paths, &REQUIRED, &unfit, &never).unwrap_err();
+    let e = TuningState::restore(&Network::Shared, &paths, &REQUIRED, &unfit, &never).unwrap_err();
     let LinkError::Required(problems) = e else {
         panic!("{e}")
     };
@@ -389,7 +426,7 @@ fn a_version_unfit_to_fly_is_never_restored() {
     assert!(eeprom(&paths) == before);
     assert_eq!(store.versions().unwrap(), versions);
     // Témoin : la même, là où elle convient.
-    TuningState::restore(&paths, &reversed, &unfit, &never).unwrap();
+    TuningState::restore(&Network::Shared, &paths, &reversed, &unfit, &never).unwrap();
 }
 
 /// Réparés, les réglages le restent même si leur version ne peut pas être gardée.
@@ -398,14 +435,14 @@ fn a_version_unfit_to_fly_is_never_restored() {
 fn a_repair_already_done_is_never_an_error() {
     use std::os::unix::fs::PermissionsExt;
     let paths = paths("repare");
-    TuningState::read(&paths, &never).unwrap();
+    TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let before = eeprom(&paths);
     let versions = paths.workdir.join("versions");
     let reversed = Required {
         yaw_motors_reversed: true,
     };
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o555)).unwrap();
-    let repaired = TuningState::repair(&paths, &reversed, &never);
+    let repaired = TuningState::repair(&Network::Shared, &paths, &reversed, &never);
     fs::set_permissions(&versions, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(repaired.is_ok(), "{repaired:?}");
     assert!(eeprom(&paths) != before);
@@ -416,7 +453,7 @@ fn a_repair_already_done_is_never_an_error() {
 #[ignore = "vrai Betaflight"]
 fn two_changes_at_once_never_mix() {
     let paths = paths("ensemble");
-    let state = TuningState::read(&paths, &never).unwrap();
+    let state = TuningState::read(&Network::Shared, &paths, &never).unwrap();
     let start = std::sync::Barrier::new(2);
     let results = [45, 50].map(|limit| {
         let mut wanted = state.tuning.clone();
@@ -428,7 +465,7 @@ fn two_changes_at_once_never_mix() {
             let (state, paths, start) = (&state, &paths, &start);
             scope.spawn(move || {
                 start.wait();
-                state.apply(paths, &REQUIRED, &wanted, &never)
+                state.apply(&Network::Shared, paths, &REQUIRED, &wanted, &never)
             })
         });
         threads.map(|t| t.join().unwrap()).into_iter().collect()
@@ -440,7 +477,10 @@ fn two_changes_at_once_never_mix() {
     assert_eq!(won.len(), 1);
     let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
     assert!(matches!(refused, LinkError::SettingsBusy), "{refused}");
-    assert_eq!(TuningState::read(&paths, &never).unwrap(), *won[0]);
+    assert_eq!(
+        TuningState::read(&Network::Shared, &paths, &never).unwrap(),
+        *won[0]
+    );
 }
 
 fn script(dir: &Path, body: &str) -> std::path::PathBuf {

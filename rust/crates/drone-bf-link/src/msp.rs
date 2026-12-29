@@ -1,4 +1,5 @@
 //! Client MSP v2 du jeu. Bloquant : jamais depuis le thread de simulation.
+use crate::space::Link;
 use crate::status::{
     Attitude, FcStatus, ModeRange, parse_attitude, parse_mode_ranges, parse_status,
 };
@@ -92,7 +93,7 @@ pub struct MspClient {
     network: Network,
     port: u16,
     timeout: Duration,
-    stream: Option<TcpStream>,
+    stream: Option<Link>,
     buf: Vec<u8>,
     box_ids: Vec<u8>,
 }
@@ -117,7 +118,7 @@ impl MspClient {
         Ok(client)
     }
 
-    fn open(&mut self) -> Result<&mut TcpStream, MspError> {
+    fn open(&mut self) -> Result<&TcpStream, MspError> {
         if self.stream.is_none() {
             let stream = self.network.connect(self.port, self.timeout)?;
             stream.set_nodelay(true)?;
@@ -127,7 +128,7 @@ impl MspClient {
             self.box_ids.clear();
             self.stream = Some(stream);
         }
-        self.stream.as_mut().ok_or(MspError::Timeout)
+        self.stream.as_deref().ok_or(MspError::Timeout)
     }
 
     fn request(&mut self, cmd: u16, payload: &[u8]) -> Result<Vec<u8>, MspError> {
@@ -174,7 +175,7 @@ impl MspClient {
             if left.is_zero() {
                 return Err(MspError::Timeout);
             }
-            let stream = self.open()?;
+            let mut stream = self.open()?;
             stream.set_read_timeout(Some(left))?;
             match stream.read(&mut chunk) {
                 Ok(0) => return Err(std::io::Error::from(ErrorKind::ConnectionReset).into()),

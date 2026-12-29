@@ -128,6 +128,8 @@ FString DroneSim::RefusalText(int32 Code, const TCHAR* Otherwise, bool bEnglish,
 			return TEXT("refus.vent");
 		case DS_ERROR_LESSON:
 			return TEXT("refus.lecon");
+		case DS_ERROR_NETWORK:
+			return TEXT("refus.reseau");
 		default:
 			return Otherwise;
 		}
@@ -193,6 +195,8 @@ FString DroneSim::EventText(const DsEvent& Event, bool bEnglish, const FString& 
 		return Said(TEXT("evenement.carte"), bEnglish);
 	case DS_EVENT_WORLD:
 		return Said(Event.object == DS_WORLD_NO_AIR ? TEXT("evenement.sans_air") : TEXT("evenement.reglages_gardes"), bEnglish, Named);
+	case DS_EVENT_NETWORK:
+		return Said(Event.object == DS_NETWORK_OPEN ? TEXT("evenement.reseau_ouvert") : TEXT("evenement.sans_configurator"), bEnglish);
 	case DS_EVENT_RADIO:
 		return Said(Event.object == DS_RADIO_CALIBRATED ? TEXT("radio.etalonnee") : Event.object == DS_RADIO_DEFAULT ? TEXT("radio.defaut") : TEXT("radio.probleme"), bEnglish, Named);
 	case DS_EVENT_RECORD:

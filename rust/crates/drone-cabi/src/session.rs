@@ -119,6 +119,8 @@ pub struct DsSession {
     damage: Level,
     map: Map,
     map_loaded: bool,
+    /// Betaflight vole sans isolement : à redire une fois en vol, où le message reste affiché.
+    open_network: Option<String>,
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
     play: Option<Play>,
@@ -182,6 +184,7 @@ impl DsSession {
                 closed: false,
             },
             map_loaded: false,
+            open_network: None,
             returning: false,
             play: None,
             limit_m: None,
@@ -786,12 +789,20 @@ impl DsSession {
         let start = Start {
             weather: weather.clone(),
             game,
+            configurator: true,
         };
-        // Pour l'essai de l'isolation dans Unreal, avant toute partie à plusieurs.
-        let network = if isolated(std::env::var_os("DRONE_RESEAU").as_deref())? {
-            Network::own().map_err(|e| Failure::Failed(e.to_string()))?
-        } else {
-            Network::Shared
+        let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
+        let network = match Network::own() {
+            Ok(own) => own,
+            Err(e) if alone && !forced => {
+                let why =
+                    format!("Betaflight est ouvert à tout le réseau local pendant ce vol : {e}");
+                self.events.push_back(open_network(&why));
+                self.open_network = Some(why);
+                Network::Shared
+            }
+            // Contre un adversaire, jamais de vol ouvert au réseau.
+            Err(e) => return Err(Failure::Known(DS_ERROR_NETWORK, e.to_string())),
         };
         let input = self.input.reader();
         let flight = Session::start_on(network, config, start, profile, input);
@@ -1258,6 +1269,11 @@ impl DsSession {
                     continue;
                 }
                 self.events.push_back(convert(e, board));
+                if e.kind == EventKind::Phase(Phase::Flying)
+                    && let Some(why) = self.open_network.take()
+                {
+                    self.events.push_back(open_network(&why));
+                }
                 if e.kind == EventKind::Phase(Phase::Flying) && self.env.rho == 0.0 {
                     let news = event(e.step, DS_EVENT_WORLD, DS_WORLD_NO_AIR, NO_AIR);
                     self.events.push_back(news);
@@ -1522,8 +1538,13 @@ fn check_delay(delay_s: f64) -> Result<(), Failure> {
     }
 }
 
-/// Une valeur mal écrite est refusée : le vol ne serait pas isolé, et personne ne le saurait.
-fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
+fn open_network(why: &str) -> DsEvent {
+    event(0, DS_EVENT_NETWORK, DS_NETWORK_OPEN, why)
+}
+
+/// `DRONE_RESEAU=isole` : refuser le vol plutôt que d'ouvrir les ports. Une valeur mal écrite est
+/// refusée : les ports pourraient s'ouvrir, et personne ne saurait que la demande est perdue.
+pub fn isolated(asked: Option<&OsStr>) -> Result<bool, Failure> {
     match asked.map(OsStr::as_encoded_bytes) {
         None | Some(b"") => Ok(false),
         Some(b"isole") => Ok(true),
@@ -1771,6 +1792,7 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
         EventKind::FlightControllerSaved => make(DS_EVENT_FC_SAVED, 0, ""),
         EventKind::FlightControllerCrashed(t) => make(DS_EVENT_FC_CRASHED, 0, t),
         EventKind::FlightControllerSilent(t) => make(DS_EVENT_FC_SILENT, 0, t),
+        EventKind::ConfiguratorShut(t) => make(DS_EVENT_NETWORK, DS_NETWORK_NO_CONFIGURATOR, t),
         EventKind::Settings(p) => {
             let all: Vec<String> = p.iter().map(ToString::to_string).collect();
             make(DS_EVENT_SETTINGS, 0, &all.join("\n"))

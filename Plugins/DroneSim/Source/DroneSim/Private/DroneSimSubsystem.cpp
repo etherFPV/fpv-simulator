@@ -733,6 +733,10 @@ FString UDroneSimSubsystem::GetNotice() const
 	{
 		All.Add(Said(TEXT("note.drone")));
 	}
+	if (bPortsOpen)
+	{
+		All.Add(Said(TEXT("note.ports")));
+	}
 	if (bTurbulent)
 	{
 		All.Add(Said(TEXT("note.turbulence")));
@@ -803,6 +807,7 @@ void UDroneSimSubsystem::StopFlight()
 	Source = DS_INPUT_NONE;
 	NextOwnerRequest = 0;
 	MapNotice.Reset();
+	bPortsOpen = false;
 	WeatherText.Reset();
 	FallText.Reset();
 	bWindPending = bWallWind = false;
@@ -1136,9 +1141,13 @@ void UDroneSimSubsystem::HandleEvent(const DsEvent& Event)
 		Name = TitleOf(*World);
 	}
 	const FString Text = DroneSim::EventText(Event, GetFlightView().bEnglish, Name);
+	const bool bOpened = Event.kind == DS_EVENT_NETWORK && Event.object == DS_NETWORK_OPEN;
+	// Un message suivant peut remplacer l'avertissement : la note, elle, reste tout le vol.
+	bPortsOpen |= bOpened;
 	if (!Text.IsEmpty())
 	{
-		Say(Text, 5);
+		// Ports ouverts au réseau : le temps de le lire et de quitter le vol.
+		Say(Text, bOpened ? 15 : 5);
 	}
 	switch (Event.kind)
 	{

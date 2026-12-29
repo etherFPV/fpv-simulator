@@ -289,6 +289,8 @@ private:
 	FDronePresses PausePresses, RespawnPresses;
 	bool bPauseAsked = false;
 	FString MapNotice;
+	/** Betaflight n'a pas pu être isolé du réseau local pendant ce vol. */
+	bool bPortsOpen = false;
 	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
 	bool bWindPending = false;
