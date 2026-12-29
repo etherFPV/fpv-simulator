@@ -8,7 +8,7 @@ Documents de référence : ceux de `CLAUDE.md`. Règles : `docs/tests.md`. Chaqu
 - [ ] **3. Records.** Défauts des audits (`drone-runtime/src/records.rs`, `drone-cabi/src/records.rs`, `drone-install/src/install.rs`) reproduits par un essai, puis corrigés.
 - [ ] **4. Images.** Maison : plafond trop blanc, fenêtres grises. Bande noire sous l'horizon : `DroneSim.Horizon` allumé hors forêt. [Mesuré] coût 0,04 à 0,1 ms par image (bando, anneau, trois passages) ; décision 76 à corriger.
 - [ ] **5. Lampes** des cartes : compilées et vues dans Unreal.
-- [ ] **6. Vent.** Il s'arrête sur les troncs (demande #139, à relire). Plus de « Dehors. Vent supposé » dans une maison fermée.
-- [ ] **7. Leçon A2.** Distance à la personne affichée en direct ; un choc avec elle est une faute, et le drone ne la traverse plus.
-- [ ] **8. Atelier.** Le refus d'un drone en course est dit à l'écran, avec sa raison.
+- [ ] **6. Vent.** Il s'arrête sur les troncs (demande #139, à relire). « Dehors. Vent supposé » ne se lit plus dans une maison fermée (fait).
+- [x] **7. Leçon A2.** Distance à la personne affichée en direct ; un choc avec elle est une faute, et le drone ne la traverse plus.
+- [x] **8. Atelier.** Le refus d'un drone en course est dit à l'écran, avec sa raison.
 - [ ] **9. Réunion** : relecture indépendante, `verifier.sh complet`, série Unreal, GitHub, fusion.

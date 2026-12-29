@@ -841,6 +841,21 @@ bool FDroneUiGameWorkshopTest::RunTest(const FString&)
 				return At == Row;
 			} });
 	};
+	auto ToMode = [&](EDroneUiMode Wanted)
+	{
+		AtRow((int32)EDroneUiRow::Mode);
+		S.Steps.Add({ TEXT("mode choisi"), nullptr, [Ui = S.Ui, Wanted]
+			{
+				const bool bThere = (*Ui)->GetModel()->Choice().Mode == Wanted;
+				if (!bThere)
+				{
+					Key(EKeys::Right, true);
+					Key(EKeys::Right, false);
+				}
+				return bThere;
+			} });
+	};
+	bool bRefused = false;
 	S.Open();
 	for (const TCHAR* Name : { TEXT("atelier-premier"), TEXT("atelier-second") })
 	{
@@ -859,6 +874,17 @@ bool FDroneUiGameWorkshopTest::RunTest(const FString&)
 		S.Press({ EKeys::Enter });
 		S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
 		S.Check(TEXT("son drone, permis tout de suite"), [](const FDroneUiModel& M) { return M.Choice().Drone.StartsWith(TEXT("local/")) && M.Verdict().Name != TEXT("Vol impossible"); });
+		if (!bRefused)
+		{
+			bRefused = true;
+			// Contre l'ordinateur, refusé avant le vol, avec la raison ; contre la montre, possible mais jamais classé.
+			ToMode(EDroneUiMode::Versus);
+			S.Check(TEXT("course refusée, raison dite"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Vol impossible") && M.Verdict().Detail.Contains(TEXT("atelier")); });
+			S.Photo(TEXT("atelier-course-refusee"));
+			ToMode(EDroneUiMode::TimeTrial);
+			S.Check(TEXT("jamais classé"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Non classé") && M.Verdict().Detail.Contains(TEXT("livrés avec le jeu")); });
+			S.Photo(TEXT("atelier-non-classe"));
+		}
 		AtRow(DroneUiChoiceRows);
 		S.Press({ EKeys::Enter });
 		S.Flight(Name, 100);
