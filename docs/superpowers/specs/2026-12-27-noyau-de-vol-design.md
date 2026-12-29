@@ -162,7 +162,7 @@ Les autres blocages d'armement (gaz non bas, radio absente, onglet CLI ouvert) s
 | Châssis | | m 0,70 kg ; I (1,6 ; 2,1 ; 3,1)·10⁻³ kg·m² ; moteurs à ±0,078 m |
 | Batterie 6S | `Vb = E(soc) − Vp − R0·I` ; `V̇p = (R1·I − Vp)/τ1` | 1300 mAh ; R0 32 mΩ, R1 16 mΩ, à 35 % près ; τ1 2,5 s ; E en table (annexe A) |
 | Courant total | `I = Σ I_busᵢ + P_élec/Vb` ; `I_busᵢ = d_effᵢ·Imᵢ` | P_élec 10 W |
-| ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage |
+| ESC | `Im = borne((d·Vb − Ke·Ω)/R_eff, −I_frein, I_max)` ; `d_eff = (Ke·Ω + R_eff·Im)/Vb` | retard 0,25 ms ; courant **moteur** limité à 45 A, 20 A en freinage. **Commande nulle** (désarmé, batterie vide) : `Im = 0`, roue libre (ajouté le 28/12/2026, physique 2.0.0). Le frein à l'arrêt des ESC, « Brake on stop », se règle de 1 à 100 % ou se coupe ([manuel BLHeli_32](https://www.scribd.com/document/560339762/BLHeli-32-Manual-ARM-Rev32-x), cité par une recherche, page non ouverte) ; coupé par défaut [Supposé : rapporté par des utilisateurs, [forum](https://intofpv.com/archive/index.php/thread-11465.html)]. [Calculé] Depuis le stationnaire, l'hélice du 5 pouces s'arrête alors en 0,5 s environ, contre 0,05 s avec le frein d'avant ; durée « non calée », elle dépend du courant à vide de la fiche. Armé, Betaflight ne descend jamais à zéro : le vol ne change pas |
 | Moteur | `J·Ω̇ = Kt·(Im − I0) − Q`, Ω jamais négatif | 1900 KV ; R_eff 0,18 Ω ; I0 1,2 A ; J 5·10⁻⁶ (cloche et hélice) |
 | Poussée | `T = s·kf·Ω²·ct(j) + s·kh·v⊥²·min(max(ct(j), 0), 1)`, `j = 2π·Vax/(Ω·D)` | kf 1,52·10⁻⁶ ; D 0,127 m ; kh 5,5·10⁻³ N·s²/m² |
 | Couple | `Q = s·kq·Ω²·cq(j)` | kq 1,76·10⁻⁸ |
