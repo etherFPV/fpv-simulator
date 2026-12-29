@@ -133,6 +133,7 @@ pub struct DsSession {
     race: Option<Rivals>,
     /// Règles choisies à la place d'un mode, puis la partie lancée.
     duel: Option<Arc<DuelMode>>,
+    bench: bool,
     fight: Option<Match>,
     events_lost: u64,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
@@ -193,6 +194,7 @@ impl DsSession {
             opponents: vec![],
             race: None,
             duel: None,
+            bench: false,
             fight: None,
             events_lost: 0,
             loading: None,
@@ -681,6 +683,10 @@ impl DsSession {
             .vehicle
             .clone()
             .ok_or(Failure::State("Aucun drone choisi"))?;
+        if self.bench && (self.play.is_some() || self.duel.is_some() || !self.opponents.is_empty())
+        {
+            return Err(Failure::State("L'établi se fait seul, sans mode de jeu"));
+        }
         // `set_environment` a pu changer l'air après le choix du drone.
         fits(&params, &self.env)?;
         if self.damage != Level::Off && params.damage.is_none() {
@@ -792,7 +798,7 @@ impl DsSession {
             weather: weather.clone(),
             game,
             configurator: true,
-            bench: false,
+            bench: self.bench,
         };
         let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
         let network = match Network::own() {
@@ -987,6 +993,27 @@ impl DsSession {
             weather.map_or(uniform, |w| w.wind(pose.weather.1, DVec3::from_array(*p)))
         };
         Ok(points.iter().map(|p| wind(p).to_array()).collect())
+    }
+
+    pub fn set_bench(&mut self, on: bool) -> Result<(), Failure> {
+        self.preparing()?;
+        self.bench = on;
+        Ok(())
+    }
+
+    pub fn bench(&mut self) -> Result<DsBench, Failure> {
+        if !self.bench {
+            return Err(Failure::State("Le drone n'est pas sur l'établi"));
+        }
+        let v = self.flight()?.snapshot();
+        Ok(DsBench {
+            asked: v.asked,
+            app: match v.app {
+                None => DS_APP_UNKNOWN,
+                Some(false) => DS_APP_FREE,
+                Some(true) => DS_APP_CONNECTED,
+            },
+        })
     }
 
     pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {

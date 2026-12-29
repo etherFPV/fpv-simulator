@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 38;
+pub const DS_API_VERSION: u32 = 39;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -761,6 +761,21 @@ pub struct DsEvent {
     pub data: [f64; 8],
     /// Message à montrer, en français, UTF-8.
     pub text: [u8; 256],
+}
+
+/// Rien ne dit si un logiciel est relié à Betaflight.
+pub const DS_APP_UNKNOWN: u32 = 0;
+pub const DS_APP_FREE: u32 = 1;
+pub const DS_APP_CONNECTED: u32 = 2;
+
+/// Établi : USB branché, batterie débranchée.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsBench {
+    /// Ce que Betaflight demande à chaque moteur, de 0 à 1. Aucun ne tourne.
+    pub asked: [f32; 4],
+    /// `DS_APP_*` : le logiciel Betaflight.
+    pub app: u32,
 }
 
 #[repr(C)]
@@ -1613,5 +1628,6 @@ const _: () = {
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
     assert!(size_of::<DsDamage>() == 232);
+    assert!(size_of::<DsBench>() == 20);
     assert!(size_of::<DsRadioState>() == 480);
 };
