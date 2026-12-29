@@ -11,7 +11,8 @@ threads-required = "num-test-threads"
 # Essais avec le vrai Betaflight, chacun dans son réseau isolé (isoler.sh).
 [profile.sitl]
 slow-timeout = { period = "60s", terminate-after = 2 }
-test-threads = 12
+# Ils attendent surtout Betaflight, qui vole en temps réel : 12 prenaient 147 s, 16 en prennent 115 ; la machine occupe 14 cœurs sur 24 au plus fort [Mesuré].
+test-threads = 16
 fail-fast = false
 
 # Les plus longs d'abord (jusqu'à 76 s) : partis en dernier, ils faisaient attendre tout le contrôle.

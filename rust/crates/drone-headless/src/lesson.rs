@@ -283,7 +283,12 @@ pub fn run(file: &str, map: &str, o: Options) -> Result<u8, String> {
     if document.id != lesson.map.name() {
         return Err(format!("{} se vole sur {}", lesson.id, lesson.map));
     }
-    let tries = tries(lesson.id.name()).ok_or("Leçon inconnue du pilote d'essai")?;
+    let mut tries = tries(lesson.id.name()).ok_or("Leçon inconnue du pilote d'essai")?;
+    if !o.part.is_empty() {
+        let rank = o.part.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
+        let rank = rank.filter(|n| *n < tries.len());
+        tries = vec![tries.swap_remove(rank.ok_or("--partie : rang d'un essai de la leçon")?)];
+    }
     let journal = o.journal.clone().ok_or("lecon : --journal manque")?;
     let params = params(&o)?;
     let mut place = course::place(&built, None)?;

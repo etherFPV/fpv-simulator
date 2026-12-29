@@ -26,11 +26,11 @@ parcours() {
   timeout 100 scripts/isoler.sh "$PROGRAMME" parcours "$@" --allure 1 \
     --dossier "$DOSSIER/$nom" >"$DOSSIER/$nom.txt" 2>&1
 }
-# Leçon volée bien, puis mal, et jugée au rejeu.
+# Leçon volée bien, puis mal, et jugée au rejeu. Troisième argument : ce vol seulement.
 lecon() {
-  local nom="$1"
-  timeout "${2:-100}" scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$nom.toml" \
-    maps/ecole/terrain-ecole.json --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
+  local nom="$1${3:+-$3}"
+  timeout "${2:-100}" scripts/isoler.sh "$PROGRAMME" lecon "extensions/etherfpv.base/data/lessons/$1.toml" \
+    maps/ecole/terrain-ecole.json ${3:+--partie "$3"} --dossier "$DOSSIER/$nom" --journal "$DOSSIER/$nom.dsvol" \
     >"$DOSSIER/$nom.txt" 2>&1
 }
 # Contre-la-montre : le rejeu redonne chaque événement du jeu, à la nanoseconde. Le fantôme du
@@ -86,8 +86,10 @@ lancer pannes pannes & PID[pannes]=$!
 for i in 1 2 3 4 5; do
   lecon "lecon-$i" & PID[lecon-$i]=$!
 done
-# Préparation A2 : « un pour un » monte deux fois à 60 m.
-lecon a2-un-pour-un 240 & PID[a2-un-pour-un]=$!
+# Préparation A2 : « un pour un » monte deux fois à 60 m. À la suite, 134 s [Mesuré] : ensemble. Les
+# autres leçons gardent leurs deux vols dans la même session.
+lecon a2-un-pour-un 150 1 & PID[a2-un-pour-un-1]=$!
+lecon a2-un-pour-un 150 2 & PID[a2-un-pour-un-2]=$!
 lecon a2-arret & PID[a2-arret]=$!
 lecon a2-basse-vitesse 150 & PID[a2-basse-vitesse]=$!
 for i in 0 1 2 3 4; do
