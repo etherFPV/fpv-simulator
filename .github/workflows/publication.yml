@@ -1,0 +1,82 @@
+# Prépare une version : outils Rust pour Linux, dans un BROUILLON que seul un responsable du dépôt rend public.
+# Le jeu lui-même demande Unreal, absent ici : scripts/empaqueter.sh le prépare sur une machine équipée.
+name: Publication
+
+on:
+  push:
+    tags: ["v*"]
+  # Une demande qui change ce fichier l'essaie, sans créer de version.
+  pull_request:
+    paths: [.github/workflows/publication.yml]
+  # À la main : tout est fabriqué et contrôlé, aucune version n'est créée.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  outils:
+    name: outils
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Vérifier le numéro de version
+        run: |
+          version="$(cd rust && cargo metadata --no-deps --locked --format-version 1 | jq -r '.packages[] | select(.name == "drone-headless").version')"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::étiquette $GITHUB_REF_NAME, mais rust/Cargo.toml dit $version"
+            exit 1
+          fi
+          echo "NOM=fpv-simulator-outils-$version-linux-x86_64" >>"$GITHUB_ENV"
+      - run: cargo test --locked
+        working-directory: rust
+      - run: cargo build --release --locked -p drone-headless -p drone-pilot -p map-cli -p hangar-cli
+        working-directory: rust
+      - name: Assembler, avec les licences
+        run: |
+          mkdir -p "$NOM/LICENCES" outil
+          cp rust/target/release/{drone-headless,drone-pilot,drone-map,drone-hangar} "$NOM/"
+          cp -r extensions "$NOM/"
+          cp LICENSE NOTICE README.md "$NOM/"
+          curl -sSfL -o outil/about.tar.gz https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  outil/about.tar.gz" | sha256sum -c
+          tar -xzf outil/about.tar.gz -C outil --strip-components=1
+          (cd rust && ../outil/cargo-about generate --workspace --locked --fail -c ../empaquetage/about.toml ../empaquetage/about.hbs -o "../$NOM/LICENCES/RUST.txt")
+          cp "$(cd rust && rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$NOM/LICENCES/RUST-STD.html"
+          test -s "$NOM/LICENCES/RUST.txt"
+          tar --sort=name --owner=0 --group=0 --numeric-owner -czf "$NOM.tar.gz" "$NOM"
+          sha256sum "$NOM.tar.gz" >"$NOM.tar.gz.sha256"
+      - name: Essayer l'archive, ailleurs
+        run: |
+          mkdir "$RUNNER_TEMP/essai"
+          tar -xzf "$NOM.tar.gz" -C "$RUNNER_TEMP/essai"
+          cd "$RUNNER_TEMP/essai/$NOM"
+          ./drone-map create essai --workspace cartes
+          ./drone-map generate essai --workspace cartes
+          ./drone-hangar --help >/dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outils
+          path: fpv-simulator-outils-*.tar.gz*
+          if-no-files-found: error
+
+  brouillon:
+    name: brouillon
+    needs: outils
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" --name outils
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME" fpv-simulator-outils-*

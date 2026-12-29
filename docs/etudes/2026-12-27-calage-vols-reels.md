@@ -183,7 +183,7 @@ Les 164 courses et virages arrivent tous. À graine égale, 2,8 change le temps 
 
 **Ce que cela ne montre pas** : quelle valeur est vraie. Voler plus facilement n'est pas une preuve de réalisme. Sur les vols réels du drone de référence, l'erreur va de 130 à 100 % en tangage, mais de 65 à 84 % en roulis. Le nouveau pilote évite déjà les retournements avec 4,6.
 
-**Décision 90 : non retenu**, la règle fixée d'avance l'avait refusé. Branche gardée en réserve. Recommandation d'origine : prendre 2,8, valeur moins mal appuyée (24 vols au lieu de 4, même drone), en gardant l'étiquette « supposé » et le drone « non calé ». C'est un choix à écrire comme une exception à la règle du 27/12, pas comme un calage. Coût : tracés d'`anneau-10` et `bando` et validations de cartes à refaire, références d'essai, liste des drones classés, et records passés qui ne se comparent plus. À faire avec le changement de version de la physique déjà prévu, pas seul.
+**Décision 90 : non retenu**, la règle fixée d'avance l'avait refusé. Recommandation d'origine : prendre 2,8, valeur moins mal appuyée (24 vols au lieu de 4, même drone), en gardant l'étiquette « supposé » et le drone « non calé ». C'est un choix à écrire comme une exception à la règle du 27/12, pas comme un calage. Coût : tracés d'`anneau-10` et `bando` et validations de cartes à refaire, références d'essai, liste des drones classés, et records passés qui ne se comparent plus. À faire avec le changement de version de la physique déjà prévu, pas seul.
 
 **λ seul, face à la règle du plan.** Vols de calage, drone mesuré avec les anciens kh et kM, ancien λ → nouveau λ :
 
