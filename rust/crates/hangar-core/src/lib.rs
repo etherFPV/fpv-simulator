@@ -3,6 +3,7 @@
 mod built;
 pub mod catalog;
 pub mod flight;
+pub mod shape;
 pub mod workspace;
 
 use std::fmt;

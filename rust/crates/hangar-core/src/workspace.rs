@@ -220,7 +220,11 @@ fn is_version(text: &str) -> bool {
 }
 
 /// Applique tous les changements, ou aucun.
-fn changed(mut sheet: Sheet, changes: &[Change], catalog: &Catalog) -> Result<Sheet, Refusal> {
+pub(crate) fn changed(
+    mut sheet: Sheet,
+    changes: &[Change],
+    catalog: &Catalog,
+) -> Result<Sheet, Refusal> {
     for (k, change) in changes.iter().enumerate() {
         let bad = |message: String| Refusal::coded("INVALID_OP", &format!("changes[{k}]"), message);
         let slot = &change.slot;
@@ -309,6 +313,9 @@ pub struct Report {
     /// La même raison, si une autre pièce la corrige.
     #[serde(skip)]
     pub blocked: Option<Problem>,
+    /// Le montage lui-même : le dessin en vient.
+    #[serde(skip)]
+    pub assembly: Assembly,
 }
 
 #[derive(Serialize)]
@@ -830,6 +837,7 @@ impl Workspace {
             flight,
             no_flight,
             blocked,
+            assembly: a,
         };
         if self
             .built

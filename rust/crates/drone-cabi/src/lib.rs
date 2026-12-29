@@ -488,9 +488,18 @@ pub struct DsApi {
         index: u32,
         out: *mut DsWorkshopPart,
     ) -> i32,
-    /// Essai à blanc de ces trois pièces sur ce drone : devient le brouillon, rien n'est écrit.
-    pub workshop_try:
-        unsafe extern "C" fn(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32,
+    /// Essai à blanc de ces trois pièces et de cette forme sur ce drone : devient le brouillon, rien
+    /// n'est écrit. `shape` NULL : la forme que le drone a déjà. `DS_ERROR_ARGUMENT` hors des bornes.
+    pub workshop_try: unsafe extern "C" fn(
+        w: *mut DsWorkshop,
+        drone: u32,
+        parts: *const [u32; 3],
+        shape: *const DsWorkshopShape,
+    ) -> i32,
+    /// Dessin du brouillon, ou du drone tel qu'il est gardé si `kept` vaut 1. `DS_ERROR_STATE`
+    /// pendant une demande. Valable jusqu'à la demande suivante, ou la fermeture.
+    pub workshop_model:
+        unsafe extern "C" fn(w: *const DsWorkshop, kept: u32, out: *mut DsWorkshopModel) -> i32,
     /// `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
     pub workshop_do: unsafe extern "C" fn(w: *mut DsWorkshop, action: u32) -> i32,
     /// Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
@@ -622,6 +631,7 @@ static API: DsApi = DsApi {
     workshop_drone,
     workshop_part,
     workshop_try,
+    workshop_model,
     workshop_do,
     close_workshop,
     open_player_library,
@@ -1203,16 +1213,30 @@ unsafe extern "C" fn workshop_part(
     unsafe { control(w, |w| put(out, w.part(slot, index)?)) }
 }
 
-unsafe extern "C" fn workshop_try(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32 {
+unsafe extern "C" fn workshop_try(
+    w: *mut DsWorkshop,
+    drone: u32,
+    parts: *const [u32; 3],
+    shape: *const DsWorkshopShape,
+) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
         control(w, |w| {
             let parts = parts
                 .as_ref()
                 .ok_or(Failure::Argument("Pièces manquantes"))?;
-            w.attempt(drone, *parts)
+            w.attempt(drone, *parts, shape.as_ref().copied())
         })
     }
+}
+
+unsafe extern "C" fn workshop_model(
+    w: *const DsWorkshop,
+    kept: u32,
+    out: *mut DsWorkshopModel,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.model(kept != 0)?)) }
 }
 
 unsafe extern "C" fn workshop_do(w: *mut DsWorkshop, action: u32) -> i32 {

@@ -64,6 +64,7 @@ weather = { path = "crates/weather" }
 spade = "2.15"
 drone-spec = { path = "crates/drone-spec" }
 drone-calc = { path = "crates/drone-calc" }
+drone-shape = { path = "crates/drone-shape" }
 hangar-core = { path = "crates/hangar-core" }
 
 [profile.release]
