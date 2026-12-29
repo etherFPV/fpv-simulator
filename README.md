@@ -65,14 +65,12 @@ Sans les décors, les cartes se volent aussi, avec un aspect plus simple.
 
 ## Ce qui vient ensuite
 
-En cours : préparer son drone comme en vrai. Rien de cette liste n'est encore dans le jeu.
+En cours : préparer son drone comme en vrai. Le choix du drone et l'établi sont dans le jeu ; rien de cette liste n'y est encore.
 
-1. Choisir le drone d'abord, puis son matériel.
-2. Un établi, relié au vrai logiciel de réglage de Betaflight.
-3. Interrupteurs, liste avant vol et boîte noire.
-4. GPS et maintien de position.
-5. Affichage (OSD) de Betaflight.
-6. Compilation du firmware depuis le jeu, facultative.
+1. Interrupteurs, liste avant vol et boîte noire.
+2. GPS et maintien de position.
+3. Affichage (OSD) de Betaflight.
+4. Compilation du firmware depuis le jeu, facultative.
 
 Le calage des drones reste la priorité de fond. Repoussés à plus tard : véhicules à suivre, jeu en réseau, autres exercices A2, suite des dégâts.
 
