@@ -267,6 +267,22 @@ static TArray<FDroneUiCase> Cases()
 		Path.Add(Down);
 	}
 	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
+	// Drone de l'atelier contre l'ordinateur : le refus, sa raison et les noms des vrais drones qui conviennent.
+	Out.Add({ TEXT("course-atelier"), { Accept, Down, Down, Down, Down, Right, Right } });
+	Out.Last().Setup = [](FDroneUiFakeBackend& B)
+	{
+		const FDroneUiDrone Built = B.FakeDrones[0];
+		for (const TCHAR* Name : { TEXT("5 pouces 6S"), TEXT("Petit drone caréné 65 mm") })
+		{
+			FDroneUiDrone& Shipped = B.FakeDrones.Add_GetRef(Built);
+			Shipped.Id += Name;
+			Shipped.Name = Name;
+		}
+		B.bVersus = true;
+		B.FakeDrones[0].Id = TEXT("local/mon-drone");
+		B.FakeDrones[0].Name = TEXT("Zéphyr");
+		B.Untraced = { B.FakeDrones[0].Id };
+	};
 	return Out;
 }
 
@@ -441,6 +457,7 @@ DRONEUI_TEST(FDroneUiLayoutTest, "DroneUi.Place")
 bool FDroneUiLayoutTest::RunTest(const FString&)
 {
 	int32 Seen = 0;
+	bool bRefusal = false;
 	// Largeur de « 1900 KV, 32 g », sous une hélice au nom très long, par taille de texte.
 	TMap<double, double> Motor;
 	auto Check = [&](const FString& Name, const TSharedRef<FDroneUiModel>& Model, double Scale, const FVector2D& Size)
@@ -470,6 +487,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 					const FVector2D Wanted(Widget->GetDesiredSize()), Given(Geometry.GetLocalSize());
 					TestTrue(FString::Printf(TEXT("%s : « %s » demande %s, reçoit %s"), *Name, *Content, *Wanted.ToString(), *Given.ToString()), Wanted.X <= Given.X + 1 && Wanted.Y <= Given.Y + 1);
 					Texts.Add({ Content, Geometry.GetLayoutBoundingRect() });
+					bRefusal |= Content.StartsWith(TEXT("Drone construit à l’atelier"));
 					if (Content == TEXT("1900 KV, 32 g") && Name.StartsWith(TEXT("atelier-refus fr 1")) && Size.Y == 1080)
 					{
 						Motor.Add(Scale, Wanted.X);
@@ -525,6 +543,7 @@ bool FDroneUiLayoutTest::RunTest(const FString&)
 			}
 		}
 	}
+	TestTrue(TEXT("refus du drone de l'atelier dessiné"), bRefusal);
 	TestTrue(TEXT("une ligne trop longue ne rapetisse qu'elle"), Motor.Num() == 2 && Motor[1.5] > 1.4 * Motor[1.0]);
 	UE_LOG(LogTemp, Display, TEXT("DRONEUI_PLACE %d textes contrôlés"), Seen);
 	return true;
@@ -584,7 +603,7 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
 		}
-		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("atelier-details"))
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details"))
 		{
 			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
 		}
