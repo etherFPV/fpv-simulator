@@ -8,7 +8,7 @@ namespace DroneUiWorkshopTests
 using enum EDroneUiAction;
 enum ERow { Tab, Craft, Prop, Motor, Battery, Keep, Details, Check, Fly };
 /** Onglet Forme : garder, détails et voler y sont aussi. */
-enum EShapeRow { Layout = 1, Front, Rear, Place, Camera, ShapeKeep, ShapeDetails, ShapeFly };
+enum EShapeRow { Layout = 1, Front, Rear, BatteryPlace, Camera, ShapeKeep, ShapeDetails, ShapeFly };
 /** Dernière ligne des détails. */
 constexpr int32 Origin = 8;
 
@@ -355,7 +355,7 @@ bool FDroneUiWorkshopShapeTest::RunTest(const FString&)
 	P.Go(Tab);
 	P.Play({ Accept, Down, Accept });
 	TestTrue(TEXT("onglet Forme, neuf lignes"), P.Value(Tab) == TEXT("Forme") && P.M().Rows().Num() == 9 && P.M().Selected() == Tab);
-	TestTrue(TEXT("forme du drone"), P.Value(Layout) == TEXT("X") && P.Value(Front) == TEXT("110,3\u00A0mm") && P.Value(Place) == TEXT("18\u00A0mm en arrière") && P.Value(Camera) == TEXT("25°"));
+	TestTrue(TEXT("forme du drone"), P.Value(Layout) == TEXT("X") && P.Value(Front) == TEXT("110,3\u00A0mm") && P.Value(BatteryPlace) == TEXT("18\u00A0mm en arrière") && P.Value(Camera) == TEXT("25°"));
 	TestTrue(TEXT("rien de changé, rien demandé"), P.Fake->Tries == 0 && !P.M().Subtitle().Contains(TEXT("→")));
 	P.Go(Front);
 	TestTrue(TEXT("bras avant en couleur"), P.M().ChosenPieces() == TArray<FString>{ TEXT("arm.front") });
@@ -365,14 +365,14 @@ bool FDroneUiWorkshopShapeTest::RunTest(const FString&)
 	TestTrue(TEXT("et retour : plus rien à garder"), P.Value(Front) == TEXT("110,3\u00A0mm") && P.W().Draft.Shape == P.W().Drones[0].Shape);
 	P.Go(Layout);
 	P.Play({ Left });
-	TestTrue(TEXT("départ du DeadCat, bras et batterie"), P.Value(Layout) == TEXT("DeadCat") && P.Value(Front) == TEXT("115\u00A0mm") && P.Value(Place) == TEXT("37\u00A0mm en arrière"));
+	TestTrue(TEXT("départ du DeadCat, bras et batterie"), P.Value(Layout) == TEXT("DeadCat") && P.Value(Front) == TEXT("115\u00A0mm") && P.Value(BatteryPlace) == TEXT("37\u00A0mm en arrière"));
 	TestTrue(TEXT("chiffres : ") + P.M().ShopFigures(), P.M().ShopFigures().Contains(TEXT("Montage possible")) && P.M().ShopFigures().Contains(TEXT("devant")) && P.M().ShopFigures().Contains(TEXT("roulis 96, tangage 96")) && P.M().ShopFigures().Contains(TEXT("non calé")));
-	P.Go(Place);
+	P.Go(BatteryPlace);
 	for (int32 i = 0; i < 19; ++i)
 	{
 		P.Play({ Right });
 	}
-	TestTrue(TEXT("déséquilibre montré, avec sa valeur"), P.Value(Place) == TEXT("18\u00A0mm en arrière") && P.M().ShopFigures().Contains(TEXT("Déséquilibré, mais volable")) && P.M().Effect().Contains(TEXT("15,3\u00A0mm (limite 10")));
+	TestTrue(TEXT("déséquilibre montré, avec sa valeur"), P.Value(BatteryPlace) == TEXT("18\u00A0mm en arrière") && P.M().ShopFigures().Contains(TEXT("Déséquilibré, mais volable")) && P.M().Effect().Contains(TEXT("15,3\u00A0mm (limite 10")));
 	P.Go(Layout);
 	P.Play({ Right });
 	TestTrue(TEXT("retour au X : la forme du drone, pas un départ"), P.W().Draft.Shape == P.W().Drones[0].Shape);

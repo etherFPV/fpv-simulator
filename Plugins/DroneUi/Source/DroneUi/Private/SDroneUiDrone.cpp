@@ -237,10 +237,10 @@ int32 SDroneUiDrone::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const
 	}
 	// Blanche, bordée de sombre : lisible sur la batterie jaune comme sur un panneau blanc.
 	const FVector2D Cg = FDroneSimStage::Project(*Painted, { Draft->Cg }, Size)[0];
-	for (const auto& [Reach, Width, Color] : { TTuple<double, double, FColor>(15, 8, FColor(20, 33, 61)), { 13, 4, FColor::White } })
+	for (const auto& [Reach, Thick, Color] : { TTuple<double, double, FColor>(15, 8, FColor(20, 33, 61)), { 13, 4, FColor::White } })
 	{
-		Mesh.Line({ Cg - FVector2D(Reach, 0), Cg + FVector2D(Reach, 0) }, Width, Color);
-		Mesh.Line({ Cg - FVector2D(0, Reach), Cg + FVector2D(0, Reach) }, Width, Color);
+		Mesh.Line({ Cg - FVector2D(Reach, 0), Cg + FVector2D(Reach, 0) }, Thick, Color);
+		Mesh.Line({ Cg - FVector2D(0, Reach), Cg + FVector2D(0, Reach) }, Thick, Color);
 	}
 	DroneUiSlate::DrawMesh(Out, Layer + 1, Mesh, Geometry.GetAccumulatedRenderTransform(), 1);
 	return Layer + 1;
