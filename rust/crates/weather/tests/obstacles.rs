@@ -113,6 +113,24 @@ fn a_slab_keeps_the_rain_out() {
     assert_eq!(at(-11.0, 0.0), f32::NEG_INFINITY);
 }
 
+/// Un filet laisse passer la pluie et le vent, même au-dessus et autour d'un bâtiment.
+#[test]
+fn a_net_stops_neither_rain_nor_wind() {
+    let house = (dvec3(-4.0, -4.0, 0.0), dvec3(4.0, 4.0, 5.0));
+    let net = [
+        (dvec3(-15.0, -15.0, 8.0), dvec3(15.0, 15.0, 8.05)),
+        (dvec3(-15.0, -15.0, 0.0), dvec3(-14.95, 15.0, 8.0)),
+    ];
+    let bare = scene(&[house]);
+    let covered = made_of(&[(house, 2), (net[0], 20), (net[1], 20)]);
+    let rain = |s: &Scene| roofs(s, dvec2(-20.0, -20.0), 0.5, [81, 81]);
+    assert_eq!(rain(&covered), rain(&bare));
+    let wind = |s: &Scene| WindMap::new(s, &scenario(270.0), 0.0, CELL_M).unwrap();
+    assert!(wind(&covered) == wind(&bare));
+    let alone = made_of(&net.map(|n| (n, 20)));
+    assert_eq!(wind(&alone), None);
+}
+
 #[test]
 fn an_empty_map_and_a_huge_one_have_no_wind_map() {
     let west = scenario(270.0);
@@ -689,18 +707,82 @@ fn forest() -> Scene {
 
 /// Pavés de bois : matériau de rang 16.
 fn wooden(blocks: &[(DVec3, DVec3)]) -> Scene {
-    let mut scene = scene(blocks);
-    scene.materials = (0..=16)
+    let all: Vec<_> = blocks.iter().map(|b| (*b, 16)).collect();
+    made_of(&all)
+}
+
+/// Pavés, chacun de son matériau.
+fn made_of(blocks: &[((DVec3, DVec3), u32)]) -> Scene {
+    let shapes: Vec<_> = blocks.iter().map(|b| b.0).collect();
+    let mut scene = scene(&shapes);
+    scene.materials = (0..=26)
         .map(|id| Material {
             id,
             restitution: 0.3,
             friction: 0.5,
         })
         .collect();
-    for mesh in &mut scene.meshes {
-        mesh.triangle_materials.fill(16);
+    for (mesh, (_, material)) in scene.meshes.iter_mut().zip(blocks) {
+        mesh.triangle_materials.fill(*material);
     }
     scene
+}
+
+/// Coupé en deux, le bas en bois et la suite d'une matière d'arbre, un arbre freine comme entier ;
+/// son haut est aussi large que le bas, puis plus mince.
+#[test]
+fn the_top_of_a_tree_goes_on_with_its_trunk() {
+    for top_m in [0.25, 0.08] {
+        let mut number = numbers();
+        let (mut whole, mut cut) = (vec![], vec![]);
+        let mut places = vec![];
+        for n in 0..300 {
+            let at = dvec3(60.0 * number(), 40.0 * number(), 0.0);
+            let piece = |half: f64, low: f64, high: f64| {
+                let half = dvec3(half, half, 0.0);
+                (at - half + low * DVec3::Z, at + half + high * DVec3::Z)
+            };
+            let (low, high) = (piece(0.25, 0.0, 6.0), piece(top_m, 6.0, 16.0));
+            whole.extend([(low, 16), (high, 16)]);
+            cut.extend([(low, 16), (high, 21 + n % 6)]);
+            places.push(at);
+        }
+        let (mut whole, mut cut) = (made_of(&whole), made_of(&cut));
+        // L'arbre entier est un seul objet.
+        for n in 0..places.len() {
+            let high = whole.meshes[2 * n + 1].clone();
+            let low = &mut whole.meshes[2 * n];
+            let first = low.vertices.len() as u32;
+            low.vertices.extend(high.vertices);
+            let moved = high.triangles.iter().map(|t| t.map(|v| v + first));
+            low.triangles.extend(moved);
+            low.triangle_materials.extend(high.triangle_materials);
+        }
+        whole.instances.retain(|i| i.mesh % 2 == 0);
+        // Comme dans une carte : le haut et le bas ont le même pied, chacun dans son repère.
+        for (n, i) in cut.instances.iter_mut().enumerate() {
+            let foot = places[n / 2].as_vec3();
+            i.position = [foot.x.into(), foot.y.into(), 0.0];
+            for v in &mut cut.meshes[i.mesh as usize].vertices {
+                (v[0], v[1]) = (v[0] - foot.x, v[1] - foot.y);
+            }
+        }
+        for from in [270.0, 35.0] {
+            let map = |s: &Scene| WindMap::new(s, &scenario(from), 0.0, CELL_M).unwrap();
+            let (one, two) = (map(&whole).unwrap(), map(&cut).unwrap());
+            for z in [1.0, 5.0, 9.0, 15.0, 20.0] {
+                for x in 0..90 {
+                    let p = dvec3(f64::from(x), 20.3, z);
+                    let near = match (one.at(p), two.at(p)) {
+                        (Some(a), Some(b)) => (a.0 - b.0).length() + (a.1 - b.1).length() < 1e-4,
+                        (a, b) => a == b,
+                    };
+                    let (one, two) = (one.at(p), two.at(p));
+                    assert!(near, "haut de {top_m} m, {from}° {p} : {one:?} et {two:?}");
+                }
+            }
+        }
+    }
 }
 
 /// Suite de nombres entre 0 et 1, de qualité suffisante pour semer des arbres.

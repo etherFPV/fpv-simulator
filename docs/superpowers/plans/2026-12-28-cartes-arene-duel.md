@@ -41,7 +41,7 @@ Rien à moins de 3 m du centre d'un départ ou d'un stand ; rien au-dessus avant
 - [x] Matière au choix pour une pièce ajoutée (`material` : `plaster` par défaut, `concrete`, `brick`, `steel`, `net`). Mêmes octets pour les cartes qui ne s'en servent pas.
 - [x] Filet : matière nouvelle, à la fin de la table, rebond 0,1 et frottement 0,8 [supposé]. Solide pour le drone ; dans le jeu, mailles de 5 cm en fil de 3 mm [supposé], sans ombre. Vu dans Unreal : ciel visible, soleil dedans. Cadence pas encore mesurée. Sans `scripts/decors.sh`, il reste une plaque grise, sans ombre.
 - [x] Deux moitiés reconnaissables par la matière : brique à l'ouest, enduit à l'est, même rebond et même frottement. Reste à les distinguer aussi par la forme.
-- Limite : pour le vent, le filet est encore un toit plein (`weather`).
+- Le filet laisse passer le vent et la pluie depuis `cartes-vent-troncs` [Supposé] ; avant, c'était un toit plein.
 - [ ] Fenêtres et obstacles bas, après les premiers duels de l'utilisateur.
 - [ ] Cadence dans le jeu : 16,6 ms au 99e centile, avec les deux drones.
 

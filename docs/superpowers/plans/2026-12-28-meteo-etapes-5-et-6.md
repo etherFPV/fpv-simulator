@@ -85,7 +85,7 @@ pub enum WindMapError { TooLarge }
 1. Grille de 2 m sur les bâtiments, plus 3 Lr sous le vent et 10 m ailleurs, haute de deux fois l'obstacle le plus haut. 2 millions de cases au plus [Supposé] ; au-delà, repli sur `shelter`, et l'interface le dit.
 2. Chaque face entre deux cases garde sa part ouverte, mesurée par 9 rayons. Un mur fin compte donc, une fenêtre aussi.
 3. Bâtiments : objets qui se touchent, de plus de 2 m de haut [Supposé]. Longueur, largeur et hauteur sont prises dans l'axe du vent. L'effet est multiplié par la part de façade fermée [Supposé], non comparé.
-4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40 fois le vent libre à 1,38 hauteur d'arbre, comme dans [4]. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment.
+4. Troncs (bois, plus hauts que larges) : freinage selon la distance parcourue sous les arbres, jamais sous 0,40 fois le vent libre à 1,38 hauteur d'arbre, comme dans [4]. Turbulence de [4] à proportion du freinage. Les troncs ne forment pas de bâtiment. Une suite de tronc (matières 21 à 26) est jointe au tronc de même pied : hauteur de l'arbre entier, largeur moyenne sur cette hauteur. Un filet (matière 20) ne compte ni pour le vent ni pour la pluie [Supposé].
 5. Conservation de l'air : itérations en nombre fixe, seulement `+ − × ÷` et racine carrée dans cette étape.
 
 **Tâches**
