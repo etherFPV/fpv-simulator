@@ -3,11 +3,11 @@
 
 namespace
 {
-	using FPath = TArray<FVector2D>;
+	using FPadPath = TArray<FVector2D>;
 
-	FPath Circle(const FVector2D& At, double Radius)
+	FPadPath Circle(const FVector2D& At, double Radius)
 	{
-		FPath Out;
+		FPadPath Out;
 		for (int32 i = 0; i < 32; ++i)
 		{
 			Out.Add(At + FVector2D(Radius, 0).GetRotated(i * 360.0 / 32));
@@ -18,16 +18,16 @@ namespace
 	/** Rond plein à bord doux. */
 	void Dot(FDroneUiMesh& Mesh, const FVector2D& At, double Radius, FColor Color)
 	{
-		const FPath Edge = Circle(At, Radius);
+		const FPadPath Edge = Circle(At, Radius);
 		Mesh.Fill(Edge, Color);
 		Mesh.Line(Edge, Mesh.Pixel, Color, true);
 	}
 
 	/** Courbes de Bézier à la suite : trois points par courbe après le premier. */
-	FPath Curves(std::initializer_list<FVector2D> Points)
+	FPadPath Curves(std::initializer_list<FVector2D> Points)
 	{
 		const FVector2D* P = Points.begin();
-		FPath Out{ P[0] };
+		FPadPath Out{ P[0] };
 		for (; P + 3 < Points.end(); P += 3)
 		{
 			for (int32 i = 1; i <= 12; ++i)
@@ -45,7 +45,7 @@ void DroneUiPad::Pad(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FDroneUiC
 {
 	const FVector2D Up(0, -44);
 	// Moitié gauche ; la droite est son reflet.
-	FPath Body = Curves({ { 320, 60 }, { 305, 60 }, { 285, 60 }, { 270, 60 }, { 250, 50 }, { 190, 44 }, { 150, 62 }, { 100, 84 }, { 68, 210 }, { 80, 268 }, { 88, 306 }, { 134, 304 }, { 158, 262 }, { 174, 234 }, { 194, 224 }, { 220, 224 }, { 250, 224 }, { 290, 224 }, { 320, 224 } });
+	FPadPath Body = Curves({ { 320, 60 }, { 305, 60 }, { 285, 60 }, { 270, 60 }, { 250, 50 }, { 190, 44 }, { 150, 62 }, { 100, 84 }, { 68, 210 }, { 80, 268 }, { 88, 306 }, { 134, 304 }, { 158, 262 }, { 174, 234 }, { 194, 224 }, { 220, 224 }, { 250, 224 }, { 290, 224 }, { 320, 224 } });
 	for (int32 i = Body.Num() - 2; i > 0; --i)
 	{
 		Body.Add(FVector2D(640 - Body[i].X, Body[i].Y));
@@ -55,9 +55,9 @@ void DroneUiPad::Pad(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FDroneUiC
 		P += Up;
 	}
 	Mesh.Line(Body, 3, T.Ink, true);
-	const FPath Screen{ FVector2D(268, 72) + Up, FVector2D(372, 72) + Up, FVector2D(364, 128) + Up, FVector2D(276, 128) + Up };
+	const FPadPath Screen{ FVector2D(268, 72) + Up, FVector2D(372, 72) + Up, FVector2D(364, 128) + Up, FVector2D(276, 128) + Up };
 	Mesh.Line(Screen, 2, T.Line, true);
-	FPath Cross;
+	FPadPath Cross;
 	for (const FVector2D& P : { FVector2D(-9, -27), FVector2D(9, -27), FVector2D(9, -9), FVector2D(27, -9), FVector2D(27, 9), FVector2D(9, 9), FVector2D(9, 27), FVector2D(-9, 27), FVector2D(-9, 9), FVector2D(-27, 9), FVector2D(-27, -9), FVector2D(-9, -9) })
 	{
 		Cross.Add(FVector2D(169, 125) + Up + P);
@@ -69,8 +69,8 @@ void DroneUiPad::Pad(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FDroneUiC
 		const FVector2D At = FVector2D(Hand ? 395 : 245, 174) + Up;
 		const bool bOn = Focus == FDroneUiControls::Both || (Focus >= 0 && Controls.IsLeft(Focus) == (Hand == 0));
 		Mesh.Line(Circle(At, 38), bOn ? 5 : 2, bOn ? T.Active : T.Ink, true);
-		Mesh.Line(FPath{ At - FVector2D(34, 0), At + FVector2D(34, 0) }, 1.5, T.Line);
-		Mesh.Line(FPath{ At - FVector2D(0, 34), At + FVector2D(0, 34) }, 1.5, T.Line);
+		Mesh.Line(FPadPath{ At - FVector2D(34, 0), At + FVector2D(34, 0) }, 1.5, T.Line);
+		Mesh.Line(FPadPath{ At - FVector2D(0, 34), At + FVector2D(0, 34) }, 1.5, T.Line);
 		// Un coin poussé à fond reste dans le rond.
 		const FVector2D Push = FVector2D(Controls.Hands[2 * Hand], -Controls.Hands[2 * Hand + 1]) / 100;
 		Dot(Mesh, At + 24 * Push.GetClampedToMaxSize(1), 17, T.Active);
@@ -93,10 +93,10 @@ void DroneUiPad::Pad(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FDroneUiC
 void DroneUiPad::Arrows(FDroneUiMesh& Mesh, FColor Color, bool bVertical)
 {
 	auto At = [&](double Along, double Across) { return FVector2D(Icon / 2, Icon / 2) + (bVertical ? FVector2D(Across, Along) : FVector2D(Along, Across)); };
-	Mesh.Line(FPath{ At(-9, 0), At(9, 0) }, 3, Color);
+	Mesh.Line(FPadPath{ At(-9, 0), At(9, 0) }, 3, Color);
 	for (const double Side : { -1.0, 1.0 })
 	{
-		Mesh.Fill(FPath{ At(15 * Side, 0), At(6 * Side, -7), At(6 * Side, 7) }, Color);
+		Mesh.Fill(FPadPath{ At(15 * Side, 0), At(6 * Side, -7), At(6 * Side, 7) }, Color);
 	}
 }
 
@@ -125,12 +125,12 @@ void DroneUiPad::Button(FDroneUiMesh& Mesh, const FDroneUiTheme& T, int32 Face, 
 
 void DroneUiPad::Bar(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FVector2D& Size, int32 Value, bool bCentre, bool bFocus)
 {
-	auto Box = [&](double From, double To) { return FPath{ FVector2D(From, 1), FVector2D(To, 1), FVector2D(To, Size.Y - 1), FVector2D(From, Size.Y - 1) }; };
+	auto Box = [&](double From, double To) { return FPadPath{ FVector2D(From, 1), FVector2D(To, 1), FVector2D(To, Size.Y - 1), FVector2D(From, Size.Y - 1) }; };
 	const double Middle = Size.X / 2, At = FMath::Clamp(Middle + (Middle - 1) * Value / 100, 1.0, Size.X - 1), From = bCentre ? Middle : 1;
 	Mesh.Fill(Box(FMath::Min(From, At), FMath::Max(From, At)), T.Active);
 	Mesh.Line(Box(1, Size.X - 1), bFocus ? 4 : 2, bFocus ? T.Active : T.Ink, true);
 	if (bCentre)
 	{
-		Mesh.Line(FPath{ FVector2D(Middle, 0), FVector2D(Middle, Size.Y) }, 2, T.Ink);
+		Mesh.Line(FPadPath{ FVector2D(Middle, 0), FVector2D(Middle, Size.Y) }, 2, T.Ink);
 	}
 }
