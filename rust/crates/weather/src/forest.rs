@@ -26,6 +26,8 @@ pub(crate) struct Trunk {
     pub high: DVec3,
     /// Largeur moyenne vue par le vent.
     pub width: f64,
+    /// Altitude du haut et largeur, sans la suite du tronc.
+    alone: Option<(f64, f64)>,
 }
 
 impl Trunk {
@@ -39,15 +41,30 @@ impl Trunk {
         // Chaque rayon de vent traverse deux faces, et un produit vectoriel vaut deux aires.
         let seen = |[a, b, c]: &Triangle| (b - a).cross(c - a).truncate().dot(wind).abs() / 4.0;
         let width = wood.iter().map(seen).sum::<f64>() / size.z;
-        Some(Self { low, high, width })
+        Some(Self {
+            low,
+            high,
+            width,
+            alone: None,
+        })
     }
 
     /// Ajoute la suite du tronc. Elle penche : l'arbre reste au pied de son tronc.
     pub fn go_on(&mut self, top: &Self) {
         let seen = |t: &Self| t.width * (t.high.z - t.low.z);
         let whole = seen(self) + seen(top);
+        self.alone = Some((self.high.z, self.width));
         self.high.z = self.high.z.max(top.high.z);
         self.width = whole / (self.high.z - self.low.z);
+    }
+
+    /// Retire la suite du tronc. Vrai s'il en avait une.
+    pub fn cut(&mut self) -> bool {
+        let alone = self.alone.take();
+        if let Some((top, width)) = alone {
+            (self.high.z, self.width) = (top, width);
+        }
+        alone.is_some()
     }
 
     /// Hauteurs d'arbre à garder derrière la forêt pour que le vent revienne.

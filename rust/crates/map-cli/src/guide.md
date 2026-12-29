@@ -29,7 +29,7 @@ Une image aide à juger, mais seul `map_validate` fait foi.
 - Une retouche `add` ou `move` a un `offset_m` dans les axes de sa couche. Pour `add`, il part de l'origine de la couche (`xy_m` d'un bâtiment, premier ancrage d'un câble) et la pièce est posée dessus, centrée. La réponse donne la place finale.
 - Changer une couche peut mettre une retouche en conflit : `override_rebase` l'accepte, `override_remove` la retire.
 
-- `vegetation.forest` pose des troncs partout, sauf autour du tracé, des portiques et des bâtiments : poser les passages d'abord. Laisser `solid_branches` à `none` : le vent ne sait pas encore traiter ces cimes.
+- `vegetation.forest` pose des troncs partout, sauf autour du tracé, des portiques et des bâtiments : poser les passages d'abord. Avec `solid_branches` à `trunk`, les cimes arrêtent le drone et freinent le vent sur toute la hauteur de l'arbre.
 
 ## Règles
 - `map_discard` met une carte à la corbeille : demander d'abord à l'utilisateur. `restore` la reprend ; rien n'est effacé.
