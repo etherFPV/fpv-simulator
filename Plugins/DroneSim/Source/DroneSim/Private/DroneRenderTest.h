@@ -40,7 +40,17 @@ private:
 	struct FLong
 	{
 		double At, Ms, Game, GameWait, Render, Rhi, Swap, Garbage;
+		/** Temps où un fil prêt attendait un cœur libre, pris par un autre programme ou un autre fil. */
+		double Queue[3];
 	};
+	/** Attente d'un cœur depuis l'appel d'avant, en ms : fil du jeu, fils d'affichage, somme des autres. Linux seulement. */
+	void ReadQueues(double (&Out)[3]);
+	struct FThread
+	{
+		int File, Kind;
+		uint64 Waited;
+	};
+	TArray<FThread> Threads;
 	TArray<FLong> Long;
 	double GarbageStart = 0, GarbageMs = 0;
 	FDelegateHandle GarbageBefore, GarbageAfter;

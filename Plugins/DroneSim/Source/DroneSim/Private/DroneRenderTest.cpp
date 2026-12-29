@@ -9,13 +9,20 @@
 #include "DroneSimLibrary.h"
 #include "DroneTestOptions.h"
 #include "GameFramework/Actor.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "RHI.h"
 #include "RenderTimer.h"
 #include "UObject/UObjectGlobals.h"
 #include "UnrealClient.h"
+
+#if PLATFORM_LINUX
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 FDroneRenderTest::FDroneRenderTest()
 {
@@ -27,6 +34,54 @@ FDroneRenderTest::~FDroneRenderTest()
 {
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(GarbageBefore);
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(GarbageAfter);
+#if PLATFORM_LINUX
+	for (const FThread& One : Threads)
+	{
+		close(One.File);
+	}
+#endif
+}
+
+void FDroneRenderTest::ReadQueues(double (&Out)[3])
+{
+	Out[0] = Out[1] = Out[2] = 0;
+#if PLATFORM_LINUX
+	auto Read = [](int File, char (&Text)[64])
+	{
+		const ssize_t Size = pread(File, Text, sizeof(Text) - 1, 0);
+		Text[FMath::Max<ssize_t>(Size, 0)] = 0;
+		return Size > 0;
+	};
+	if (Threads.IsEmpty())
+	{
+		// Le dossier porte le numéro du fil ; le premier, celui du programme, est le fil du jeu.
+		IFileManager::Get().IterateDirectory(TEXT("/proc/self/task"), [&](const TCHAR* Path, bool)
+			{
+				char Name[64] = {};
+				if (const int File = open(TCHAR_TO_UTF8(*(FString(Path) / TEXT("comm"))), O_RDONLY); File >= 0)
+				{
+					Read(File, Name);
+					close(File);
+				}
+				if (const int File = open(TCHAR_TO_UTF8(*(FString(Path) / TEXT("schedstat"))), O_RDONLY); File >= 0)
+				{
+					const bool bShows = FCStringAnsi::Strstr(Name, "Render") || FCStringAnsi::Strstr(Name, "RHI");
+					Threads.Add({ File, FCString::Atoi(*FPaths::GetCleanFilename(Path)) == getpid() ? 0 : bShows ? 1 : 2, 0 });
+				}
+				return true;
+			});
+	}
+	for (FThread& One : Threads)
+	{
+		char Text[64];
+		unsigned long long Ran = 0, Waited = 0;
+		if (Read(One.File, Text) && sscanf(Text, "%llu %llu", &Ran, &Waited) == 2)
+		{
+			Out[One.Kind] += One.Waited ? 1e-6 * (Waited - One.Waited) : 0;
+			One.Waited = Waited;
+		}
+	}
+#endif
 }
 
 static FString Summary(TArray<double>& Values)
@@ -132,14 +187,16 @@ bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const F
 		Start = Last = Now;
 	}
 	const double Elapsed = Now - Start;
+	double Queue[3] = {};
 	if (Elapsed > Warm)
 	{
+		ReadQueues(Queue);
 		Frames.Add(1000 * (Now - Last));
 		Gpu.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 		if (Frames.Last() > 20)
 		{
 			auto Ms = [](uint32 Cycles) { return double(FPlatformTime::ToMilliseconds(Cycles)); };
-			Long.Add({ Elapsed, Frames.Last(), Ms(GGameThreadTime), Ms(GGameThreadWaitTime), Ms(GRenderThreadTime), Ms(GRHIThreadTime), Ms(GSwapBufferTime), GarbageMs });
+			Long.Add({ Elapsed, Frames.Last(), Ms(GGameThreadTime), Ms(GGameThreadWaitTime), Ms(GRenderThreadTime), Ms(GRHIThreadTime), Ms(GSwapBufferTime), GarbageMs, { Queue[0], Queue[1], Queue[2] } });
 		}
 	}
 	GarbageMs = 0;
@@ -186,10 +243,10 @@ bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const F
 		return false;
 	}
 	const int32 Count = Frames.Num();
-	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU images=%d image_ms=%s gpu_ms=%s (médiane/p99/max)"), Count, *Summary(Frames), *Summary(Gpu));
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU images=%d image_ms=%s gpu_ms=%s (médiane/p99/max) longues=%d"), Count, *Summary(Frames), *Summary(Gpu), Long.Num());
 	for (const FLong& One : MakeArrayView(Long).Left(40))
 	{
-		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_IMAGE_LONGUE t=%.2f ms=%.1f jeu=%.1f attente=%.1f rendu=%.1f rhi=%.1f echange=%.1f ramassage=%.1f"), One.At, One.Ms, One.Game, One.GameWait, One.Render, One.Rhi, One.Swap, One.Garbage);
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_IMAGE_LONGUE t=%.2f ms=%.1f jeu=%.1f attente=%.1f rendu=%.1f rhi=%.1f echange=%.1f ramassage=%.1f coeur_jeu=%.1f coeur_rendu=%.1f coeur_autres=%.1f"), One.At, One.Ms, One.Game, One.GameWait, One.Render, One.Rhi, One.Swap, One.Garbage, One.Queue[0], One.Queue[1], One.Queue[2]);
 	}
 	if (!GhostTimes.IsEmpty())
 	{

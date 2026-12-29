@@ -60,27 +60,33 @@ fi
 COPIE="$1"
 JEU="$COPIE/Jeu installé"
 rate() { echo "ÉCHEC : $1, voir $D" >&2; exit 1; }
-arreter() { [ -z "${PID:-}" ] || { kill "$PID" 2>/dev/null; wait "$PID" || true; PID=; }; rm -f "$COPIE/ordres"; }
+arreter() { [ -z "${PID:-}" ] || { kill "$PID" 2>/dev/null; wait "$PID" || true; PID=; }
+  rm -f "$COPIE/ordres"
+  # Attendue : elle suivrait sinon le fichier suivant, et le jeu verrait deux manettes.
+  [ -z "${MANETTE:-}" ] || { wait "$MANETTE" || true; MANETTE=; }
+}
 trap arreter EXIT
+# Dossier personnel hors du dépôt : l'atelier refuse d'écrire dans un dépôt git.
+nommer() { D="$S/$1" M="$COPIE/maisons/$1"; }
 # joueur NOM [réglage…] : dossier personnel neuf, avec ces réglages. `demarrer` le garde alors.
 joueur() {
-  D="$S/$1"
+  nommer "$1"
   shift
-  rm -rf "$D"
-  mkdir -p "$D/maison/.config/drone-simul"
-  [ $# = 0 ] || printf '%s\n' "$@" >"$D/maison/.config/drone-simul/interface.toml"
+  rm -rf "$D" "$M"
+  mkdir -p "$D" "$M/.config/drone-simul"
+  [ $# = 0 ] || printf '%s\n' "$@" >"$M/.config/drone-simul/interface.toml"
   GARDE=1
 }
 # demarrer NOM [options] : lance le jeu, sans attendre.
 demarrer() {
-  D="$S/$1"
+  nommer "$1"
   shift
-  [ -n "${GARDE:-}" ] || rm -rf "$D"
-  mkdir -p "$D/maison"
+  [ -n "${GARDE:-}" ] || rm -rf "$D" "$M"
+  mkdir -p "$D" "$M"
   (cd "$JEU" && find . -type f -printf '%P %s %T@\n' | sort) >"$D/avant.txt"
   # Un fichier à la place du dossier des réglages : rien ne peut y être enregistré.
-  [ -z "${BLOQUE:-}" ] || { mkdir "$D/maison/.config"; : >"$D/maison/.config/drone-simul"; }
-  HOME="$D/maison" XDG_CONFIG_HOME="$D/maison/.config" XDG_DATA_HOME="$D/maison/.local/share" XDG_CACHE_HOME="$D/maison/.cache" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy \
+  [ -z "${BLOQUE:-}" ] || { mkdir "$M/.config"; : >"$M/.config/drone-simul"; }
+  HOME="$M" XDG_CONFIG_HOME="$M/.config" XDG_DATA_HOME="$M/.local/share" XDG_CACHE_HOME="$M/.cache" SDL_AUDIODRIVER=dummy SDL_AUDIO_DRIVER=dummy \
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1 timeout -k 10 300 "$RACINE/scripts/isoler.sh" "$COPIE/etherFPV" -windowed -ResX=1920 -ResY=1080 -nosplash "$@" >"$D/journal.txt" 2>&1 &
   PID=$!
 }
@@ -112,6 +118,7 @@ CROIX=304 ROND=305 TRIANGLE=307 OPTIONS=315 # codes Linux d'une DualSense
 manette() {
   : >"$COPIE/ordres"
   "$RACINE/rust/target/release/examples/manette" "$COPIE/ordres" >/dev/null &
+  MANETTE=$!
 }
 # Avant-vol, avec un autre drone : les réglages ne s'enregistrent que si un choix change.
 avant_vol() {
@@ -144,11 +151,11 @@ quitter() {
   PID=
   arreter
 }
-reglage() { grep -qE "^$1\$" "$D/maison/.config/drone-simul/interface.toml" || rate "réglage absent : $1"; }
+reglage() { grep -qE "^$1\$" "$M/.config/drone-simul/interface.toml" || rate "réglage absent : $1"; }
 # installer DEXT IDENTIFIANT : par l'écran « Extensions ».
 installer() {
-  mkdir -p "$D/maison/.local/share/drone-simul/a-installer"
-  cp "$COPIE/extensions/$1" "$D/maison/.local/share/drone-simul/a-installer/"
+  mkdir -p "$M/.local/share/drone-simul/a-installer"
+  cp "$COPIE/extensions/$1" "$M/.local/share/drone-simul/a-installer/"
   ouvrir "$(basename "$D")"
   bas 5
   appuyer $CROIX
@@ -163,7 +170,7 @@ installer() {
   appuyer $CROIX
   sleep 5
   photo installee
-  grep -qs "$2" "$D/maison/.local/share/drone-simul/extensions/etat.toml" || rate "extension non installée"
+  [ -s "$M/.local/share/drone-simul/extensions/$2/etat.toml" ] || rate "extension non installée"
   quitter
 }
 decoller() {
@@ -231,7 +238,7 @@ case "$2" in
     arreter
     ! betaflight || rate "Betaflight tourne encore"
     intact
-    grep -q 'mode = "time_trial"' "$D/maison/.config/drone-simul/interface.toml" && grep -q 'reference-5inch-6s' "$D/maison/.config/drone-simul/interface.toml" ||
+    grep -q 'mode = "time_trial"' "$M/.config/drone-simul/interface.toml" && grep -q 'reference-5inch-6s' "$M/.config/drone-simul/interface.toml" ||
       rate "choix absents du dossier du joueur"
     echo "Shipping : menus et vol à la manette, choix gardés dans le dossier du joueur, dossier du jeu intact"
     ;;
@@ -323,8 +330,8 @@ case "$2" in
     mv "$D/menu.png" "$D/menu-seul.png"
     # Même chemin que celui du jeu, à l'intérieur : le motif du jeu ne doit pas s'y tromper.
     for d in . DroneSimul/Content/Paks; do
-      mkdir -p "$D/maison/.config/Epic/DroneSimul/Saved/Paks/$d"
-      cp --reflink=auto "$piege"/pakchunk99-* "$D/maison/.config/Epic/DroneSimul/Saved/Paks/$d/"
+      mkdir -p "$M/.config/Epic/DroneSimul/Saved/Paks/$d"
+      cp --reflink=auto "$piege"/pakchunk99-* "$M/.config/Epic/DroneSimul/Saved/Paks/$d/"
       ouvrir saved-paks
       quitter
       ecart="$(nix-shell "$RACINE/shell.nix" --run "magick compare -metric AE -fuzz 10% '$D/menu-seul.png' '$D/menu.png' null: 2>&1" | sed 's/[ (].*//' || true)"
@@ -335,8 +342,8 @@ case "$2" in
   communaute)
     joueur communaute
     installer ami.dext ami.meteo
-    sed -i 's|^weather = .*|weather = "ami.meteo/brise-ami"|' "$D/maison/.config/drone-simul/interface.toml" 2>/dev/null || true
-    grep -qs brise-ami "$D/maison/.config/drone-simul/interface.toml" || printf 'weather = "ami.meteo/brise-ami"\n' >>"$D/maison/.config/drone-simul/interface.toml"
+    sed -i 's|^weather = .*|weather = "ami.meteo/brise-ami"|' "$M/.config/drone-simul/interface.toml" 2>/dev/null || true
+    grep -qs brise-ami "$M/.config/drone-simul/interface.toml" || printf 'weather = "ami.meteo/brise-ami"\n' >>"$M/.config/drone-simul/interface.toml"
     decoller communaute
     arreter
     intact
@@ -345,21 +352,21 @@ case "$2" in
   signee)
     joueur signee
     # Le jeu livré la refuse : il ne connaît pas la clé jetable.
-    mkdir -p "$D/maison/.local/share/drone-simul/a-installer"
-    cp "$COPIE/extensions/plein-air.dext" "$D/maison/.local/share/drone-simul/a-installer/"
+    mkdir -p "$M/.local/share/drone-simul/a-installer"
+    cp "$COPIE/extensions/plein-air.dext" "$M/.local/share/drone-simul/a-installer/"
     ouvrir signee
     bas 5
     appuyer $CROIX
     sleep 2
     photo refusee
     quitter
-    [ ! -e "$D/maison/.local/share/drone-simul/extensions/etat.toml" ] || rate "clé inconnue acceptée"
+    [ ! -e "$M/.local/share/drone-simul/extensions/etherfpv.plein-air" ] || rate "clé inconnue acceptée"
     f="$JEU/DroneSimul/Simulateur/libdrone_cabi.so"
     chmod u+w "$(dirname "$f")" "$f"
     mv "$f" "$COPIE/retire"
     cp "$COPIE/extensions/libdrone_cabi.so" "$f"
     installer plein-air.dext etherfpv.plein-air
-    printf '%s\n' 'map = "etherfpv.plein-air/bando-freestyle"' 'drone = "etherfpv.base/5inch-6s"' 'mode = "free"' >"$D/maison/.config/drone-simul/interface.toml"
+    printf '%s\n' 'map = "etherfpv.plein-air/bando-freestyle"' 'drone = "etherfpv.base/5inch-6s"' 'mode = "free"' >"$M/.config/drone-simul/interface.toml"
     decoller signee
     arreter
     mv "$COPIE/retire" "$f"
@@ -368,7 +375,7 @@ case "$2" in
   record)
     # Record écrit par un premier lancement, montré par le second avant la fin de son tour.
     joueur record
-    tour() { GARDE=1 voler record 'DRONESIM_TOUR numero=1 ' -DroneDemo -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=1 -DroneEssaiClasse "-DroneProfil=$D/maison/.local/share/drone-simul" "$@"; }
+    tour() { GARDE=1 voler record 'DRONESIM_TOUR numero=1 ' -DroneDemo -DroneMode=contre-la-montre -DroneMeteo=calme -DroneCarte=anneau-10 -DroneTours=1 -DroneEssaiClasse "-DroneProfil=$M/.local/share/drone-simul" "$@"; }
     tour -DroneVitesse=3
     temps="$(grep -aoE 'DRONESIM_TOUR .*' "$D/journal.txt" | sed -E 's/.*affiche=([^ ]+).*/\1/')"
     tour -DroneVitesse=2.5
