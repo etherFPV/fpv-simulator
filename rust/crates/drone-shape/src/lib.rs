@@ -8,7 +8,7 @@ mod solid;
 
 use drone_spec::{Assembly, Kind, Part, Placed, Shape};
 use parts::{Arm, Held, Prop};
-use solid::{Mesh, P3};
+use solid::{Mesh, P2, P3};
 
 pub use solid::Role;
 
@@ -87,9 +87,12 @@ fn arm(body: &Placed, frame: &Part, corner: &str, (at, motor): (&Placed, &Part))
         body.pos_m[0] + side(corner.starts_with("front"), get("arm_root_x_m")?),
         body.pos_m[1] + side(corner.ends_with("left"), get("arm_root_y_m")?),
     ];
-    let gap = [at.pos_m[0] - root[0], at.pos_m[1] - root[1]];
+    let far = |p: P2| (p[0] - body.pos_m[0]).hypot(p[1] - body.pos_m[1]);
+    let end = [at.pos_m[0], at.pos_m[1]];
+    let gap = [end[0] - root[0], end[1] - root[1]];
     let length = gap[0].hypot(gap[1]);
-    if length <= plate {
+    // Mêmes refus que `drone_calc::arms`.
+    if length <= plate || far(end) <= far(root) {
         return None;
     }
     let mesh = parts::arm(&Arm {

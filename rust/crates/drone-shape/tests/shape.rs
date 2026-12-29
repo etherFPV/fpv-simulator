@@ -231,6 +231,27 @@ fn arms_are_those_of_the_flight() {
     }
 }
 
+/// Moteur trop près de l'attache : ni le calcul ni le dessin n'ont de bras.
+#[test]
+fn no_arm_where_the_flight_has_none() {
+    // Sur la platine, plus près du centre que l'attache, puis possible.
+    for (half, count) in [(0.020, 0), (0.010, 0), (0.040, 4)] {
+        let mut sheet = five_inch();
+        for p in &mut sheet.placed {
+            if p.slot.contains('.') {
+                for v in &mut p.pos_m[..2] {
+                    *v = half * v.signum();
+                }
+            }
+        }
+        let a = build(sheet, |_| ());
+        let all = pieces(&a);
+        let arms = all.iter().filter(|p| p.slot.starts_with("arm.")).count();
+        let flown = drone_calc::arms(&a).map_or(0, |all| all.len());
+        assert_eq!((arms, flown), (count, count), "{half}");
+    }
+}
+
 /// Même sens de rotation que le calcul, et bord d'attaque en haut.
 #[test]
 fn blades_push_up() {
