@@ -54,12 +54,12 @@ pub enum VersionReason {
     Configurator,
 }
 
-/// Ce que Betaflight, arrêté, laisse de ses réglages.
+/// Ce que Betaflight laisse de ses réglages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Saved {
-    /// Redémarré sans rien changer.
+    /// Rien d'enregistré.
     Unchanged,
-    /// Nouvelle version gardée.
+    /// Enregistré ; une version de plus, si le contenu change.
     Kept,
     /// Coupé pendant l'écriture : la dernière version est remise.
     Restored,
@@ -277,7 +277,8 @@ impl EepromStore {
 
     /// Betaflight vient de s'arrêter : garde ce qu'il a enregistré, fait sur ce matériel. Un fichier
     /// laissé à moitié écrit est mis à part, et la dernière version utilisable reprend sa place.
-    pub fn settle(&self, hardware: &str) -> Result<Saved, LinkError> {
+    /// `written` : le pilote a enregistré, même à l'identique ; ce matériel est donc contrôlé.
+    pub(crate) fn settle(&self, hardware: &str, written: bool) -> Result<Saved, LinkError> {
         let _lock = self.lock()?;
         let versions = self.versions()?;
         let bytes = match self.read_valid() {
@@ -291,7 +292,7 @@ impl EepromStore {
             }
         };
         let last = versions.first().and_then(EepromVersion::fingerprint);
-        if last == Some(&*fingerprint(&bytes)) {
+        if !written && last == Some(&*fingerprint(&bytes)) {
             return Ok(Saved::Unchanged);
         }
         self.record_as(VersionReason::Configurator, None)?;
@@ -584,10 +585,15 @@ mod tests {
         s.note_hardware("avant").unwrap();
         s.record().unwrap();
         // « Redémarrer » sans enregistrer ne contrôle rien.
-        assert_eq!(s.settle("apres").unwrap(), Saved::Unchanged);
+        assert_eq!(s.settle("apres", false).unwrap(), Saved::Unchanged);
         assert_eq!(s.prepared(Some("apres")), Prepared::HardwareChanged);
+        // Enregistrer à l'identique : contrôlé, sans version de plus.
+        assert_eq!(s.settle("apres", true).unwrap(), Saved::Kept);
+        assert_eq!(s.prepared(Some("apres")), Prepared::Ready);
+        assert_eq!(s.versions().unwrap().len(), 1);
+        s.note_hardware("avant").unwrap();
         fs::write(s.file(), sample(2)).unwrap();
-        assert_eq!(s.settle("apres").unwrap(), Saved::Kept);
+        assert_eq!(s.settle("apres", false).unwrap(), Saved::Kept);
         assert_eq!(s.prepared(Some("apres")), Prepared::Ready);
         let v = s.versions().unwrap();
         assert_eq!(
@@ -606,14 +612,14 @@ mod tests {
         // La plus récente est abîmée aussi : la précédente sert.
         fs::write(&s.versions().unwrap()[0].path, b"abime").unwrap();
         fs::write(s.file(), &sample(3)[..5]).unwrap();
-        assert_eq!(s.settle("x").unwrap(), Saved::Restored);
+        assert_eq!(s.settle("x", true).unwrap(), Saved::Restored);
         assert_eq!(fs::read(s.file()).unwrap(), sample(1));
         // Sans version utilisable, le fichier reste, et c'est dit.
         for v in s.versions().unwrap() {
             fs::remove_file(v.path).unwrap();
         }
         fs::write(s.file(), b"abime").unwrap();
-        assert!(matches!(s.settle("x"), Err(LinkError::Eeprom { .. })));
+        assert!(matches!(s.settle("x", true), Err(LinkError::Eeprom { .. })));
         assert_eq!(fs::read(s.file()).unwrap(), b"abime");
     }
 

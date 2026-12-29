@@ -54,11 +54,12 @@ pub const DS_EVENT_IMPACT: u32 = 1;
 pub const DS_EVENT_BATTERY: u32 = 2;
 /// `object` : rang du portique ; `data` : fraction du pas, 1 dans le sens de l'azimut.
 pub const DS_EVENT_GATE: u32 = 3;
-/// Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`.
+/// Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`. À
+/// l'établi, aussi pour un enregistrement sans arrêt.
 pub const DS_EVENT_FC_SAVED: u32 = 4;
 /// Rien d'enregistré.
 pub const DS_SAVED_UNCHANGED: u64 = 0;
-/// Nouvelle version gardée.
+/// Enregistré ; une version de plus, si le contenu change.
 pub const DS_SAVED_KEPT: u64 = 1;
 /// Coupé pendant l'écriture : la dernière version est remise.
 pub const DS_SAVED_RESTORED: u64 = 2;

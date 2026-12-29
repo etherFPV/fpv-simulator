@@ -80,9 +80,12 @@ const FDroneSimBench::FView& FDroneSimBench::Read()
 			switch (One.kind)
 			{
 			case DS_EVENT_FC_SAVED:
-				++View.Saves;
+				++View.News;
 				View.Last = (ESaved)One.object;
-				View.When = FDateTime::Now();
+				if (View.Last == ESaved::Kept)
+				{
+					View.When = FDateTime::Now();
+				}
 				// Relu après le redémarrage, et redit s'il manque encore.
 				View.bRepair = false;
 				break;
@@ -101,6 +104,14 @@ const FDroneSimBench::FView& FDroneSimBench::Read()
 			}
 		}
 	}
+	DsRadioState Radio{};
+	if (S && !View.bFailed && Api->get_radio_state(S, &Radio) == DS_OK && Radio.connected && Radio.owner != DS_OWNER_DRONE && !Radio.owner_pending && FPlatformTime::Seconds() > NextOwnerRequest)
+	{
+		// Une radio part toujours au menu.
+		Api->set_input_owner(S, DS_OWNER_DRONE);
+		NextOwnerRequest = FPlatformTime::Seconds() + 0.25;
+	}
+	View.bSwitch = Radio.connected && Radio.owner != DS_OWNER_DRONE && (Radio.owner_refusal == DS_REFUSAL_ARM_SWITCH || (View.bSwitch && Radio.owner_pending));
 	DsSeatState State;
 	DsBench Now;
 	View.bReady = S && !View.bFailed && Api->sample(S, 0, 0, &State) == DS_OK && State.phase == DS_PHASE_FLYING && State.has_report && Api->get_bench(S, &Now) == DS_OK;

@@ -63,12 +63,15 @@ struct FDroneUiBench
 	EDroneUiApp App = EDroneUiApp::Unknown;
 	/** Demandés par Betaflight, en %. */
 	int32 Motors[4] = {};
-	/** Sauvegardes reçues, puis la dernière et son heure ici. */
-	int32 Saves = 0;
+	/** Compte ce que Betaflight a laissé de ses réglages, le dernier étant `Last`. */
+	int32 News = 0;
 	EDroneUiSaved Last = EDroneUiSaved::Unchanged;
-	FDateTime When;
+	/** Heure ici de la dernière sauvegarde gardée ; 0 : aucune. */
+	FDateTime When = FDateTime(0);
 	/** Un réglage nécessaire au vol manque. */
 	bool bRepair = false;
+	/** Interrupteur d'armement levé : les manches n'arrivent pas encore à Betaflight. */
+	bool bSwitch = false;
 	/** Port du logiciel déjà pris. */
 	bool bShut = false;
 	bool bOpenNetwork = false;

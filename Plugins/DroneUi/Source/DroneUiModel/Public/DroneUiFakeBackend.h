@@ -59,6 +59,7 @@ public:
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	virtual void KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device) override;
 	virtual FDroneUiBench Bench() override { return BenchDrone.IsEmpty() ? FDroneUiBench() : FakeBench; }
+	virtual bool FindApp() override { return FakeBench.bInstalled; }
 	virtual bool OpenApp() override { ++AppOpened; return bAppOpens; }
 	FDroneUiBench FakeBench{ .bReady = true, .App = EDroneUiApp::Free, .bInstalled = true };
 	/** Drone et monde sur l'établi, ou vide. */

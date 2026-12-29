@@ -2142,6 +2142,14 @@ static void etabli(const char *base, char **a) {
   au_sol();
   VERIFIER(garde[DS_SAVED_KEPT] == 1 && !garde[DS_SAVED_UNCHANGED] && !garde[DS_SAVED_RESTORED]);
   VERIFIER(api->get_bench(s, &b) == DS_OK && b.app == DS_APP_FREE);
+  VERIFIER(api->destroy(s) == DS_OK && api->create(NULL, &s) == DS_OK);
+  /* Sur la Lune, un vol part de 10 m ; à l'établi, le drone est posé. */
+  VERIFIER(api->load_world(s, c, "lune") == DS_OK && api->set_bench(s, 1) == DS_OK);
+  VERIFIER(api->set_input_source(s, 0, DS_INPUT_CALLER) == DS_OK);
+  voies(1500, 1500, 1000, 0);
+  VERIFIER(api->start(s, a[0], NULL, a[2], 1) == DS_OK);
+  for (e.phase = 0; e.phase != DS_PHASE_FLYING; dormir(0.002)) VERIFIER(api->sample(s, 0, 0.0, &e) == DS_OK && !VU(DS_EVENT_FAILED));
+  VERIFIER(e.position_m[2] < 0.3);
   VERIFIER(api->close_catalog(c) == DS_OK && api->destroy(s) == DS_OK);
   s = NULL;
 }

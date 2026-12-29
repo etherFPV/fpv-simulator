@@ -18,7 +18,7 @@ FString FDroneUiModel::BenchValue(int32 Row) const
 	case EDroneUiBenchRow::Link:
 		return Texts.Get(Plugged.bShut ? TEXT("etabli.occupe") : Plugged.App == EDroneUiApp::Connected ? TEXT("etabli.connecte") : Plugged.App == EDroneUiApp::Free ? TEXT("etabli.libre") : TEXT("commun.vide"));
 	case EDroneUiBenchRow::Save:
-		return Plugged.Saves ? Plugged.When.ToString(TEXT("%H:%M:%S")) : Texts.Get(TEXT("etabli.aucune"));
+		return Plugged.When.GetTicks() ? Plugged.When.ToString(TEXT("%H:%M:%S")) : Texts.Get(TEXT("etabli.aucune"));
 	case EDroneUiBenchRow::Motors:
 		return FString::Printf(TEXT("%d · %d · %d · %d %%"), Plugged.Motors[0], Plugged.Motors[1], Plugged.Motors[2], Plugged.Motors[3]);
 	default:
@@ -26,13 +26,19 @@ FString FDroneUiModel::BenchValue(int32 Row) const
 	}
 }
 
+const TCHAR* FDroneUiModel::FailureKey() const
+{
+	return Plugged.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise.arret") : TEXT("etabli.echec.detail");
+}
+
 FString FDroneUiModel::BenchSubtitle() const
 {
 	const EDroneUiBenchRow Row = (EDroneUiBenchRow)Selected();
 	const TCHAR* Key = Row == EDroneUiBenchRow::App && !Plugged.bInstalled ? TEXT("etabli.installer.detail")
-		: Row == EDroneUiBenchRow::Usb && Plugged.bFailed				   ? TEXT("etabli.echec.detail")
+		: Row == EDroneUiBenchRow::Usb && Plugged.bFailed				   ? FailureKey()
 		: Row == EDroneUiBenchRow::Link && Plugged.bShut				   ? TEXT("etabli.occupe.detail")
 		: Row == EDroneUiBenchRow::Link && Plugged.bOpenNetwork			   ? TEXT("betaflight.reseau")
+		: Row == EDroneUiBenchRow::Motors && Plugged.bSwitch			   ? TEXT("etabli.interrupteur")
 																		   : nullptr;
 	return Texts.Get(Key ? FString(Key) : FString::Printf(TEXT("etabli.%d.detail"), Selected()));
 }
@@ -53,6 +59,10 @@ void FDroneUiModel::BenchAccept()
 	}
 	else if (Row == EDroneUiBenchRow::App)
 	{
+		if (!Plugged.bInstalled && !bConnected)
+		{
+			Plugged.bInstalled = Backend->FindApp();
+		}
 		if (!Plugged.bInstalled)
 		{
 			Backend->Copy(OfficialAddress);
@@ -106,15 +116,19 @@ void FDroneUiModel::SyncBench()
 	Plugged = Now;
 	if (Now.bFailed && !Before.bFailed)
 	{
-		Notify({ TEXT("etabli.echec.detail"), {} });
+		Notify({ FailureKey(), {} });
 	}
 	else if (Now.bRepair && !Before.bRepair)
 	{
 		Notify({ TEXT("etabli.reparer"), {} });
 	}
-	else if (Now.Saves > Before.Saves)
+	else if (Now.News > Before.News)
 	{
 		Notify({ Now.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise") : Now.Last == EDroneUiSaved::Kept ? TEXT("etabli.gardee") : TEXT("etabli.identique"), {} });
+	}
+	else if (Now.bSwitch && !Before.bSwitch)
+	{
+		Notify({ TEXT("etabli.interrupteur"), {} });
 	}
 	else if (Now.bShut && !Before.bShut)
 	{

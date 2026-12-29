@@ -1,6 +1,7 @@
 //! Session complète avec le vrai Betaflight : `scripts/verifier.sh complet`.
 use drone_bf_link::{
-    CONFIGURATOR_PORT, GAME_PORT, MspClient, Network, Saved, SitlPaths, exposed_ports,
+    CONFIGURATOR_PORT, EepromStore, GAME_PORT, MspClient, Network, Saved, SitlPaths, VersionReason,
+    exposed_ports,
 };
 use drone_core::{Environment, World};
 use drone_params::DroneParams;
@@ -1588,6 +1589,54 @@ fn a_save_cut_short_gives_back_the_settings_before() {
     f.session.relaunch();
     assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
     assert_eq!(ask("roll_expo").as_deref(), Some("33"));
+}
+
+/// Certains onglets du logiciel enregistrent sans redémarrer. Redémarrer sans enregistrer ne garde
+/// rien, et ne passe pas pour une sauvegarde.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_save_without_a_restart_is_kept() {
+    let mut f = Flight::start_plugged("etabli-sans-relance", true);
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    let store = EepromStore::new(&f.workdir.join("sitl"));
+    let count = || store.versions().unwrap().len();
+    let told = |kept: Saved| {
+        move |_: &Snapshot, seen: &[EventKind]| {
+            seen.contains(&EventKind::FlightControllerSaved(kept))
+        }
+    };
+    let any = |_: &Snapshot, seen: &[EventKind]| {
+        seen.iter()
+            .any(|e| matches!(e, EventKind::FlightControllerSaved(_)))
+    };
+    let open = || MspClient::connect(CONFIGURATOR_PORT, Duration::from_secs(1)).unwrap();
+    let before = count();
+    assert!(!f.wait(2.5, any), "rien d'enregistré : {:?}", f.seen);
+    let mut app = open();
+    app.cli("set roll_expo = 41").unwrap();
+    app.save().unwrap();
+    assert!(f.wait(5.0, told(Saved::Kept)), "{:?}", f.seen);
+    assert_eq!(count(), before + 1);
+    // Le même contenu, enregistré de nouveau : c'est aussi une sauvegarde, sans version de plus.
+    f.seen.clear();
+    app.save().unwrap();
+    assert!(f.wait(5.0, told(Saved::Kept)), "{:?}", f.seen);
+    assert_eq!(count(), before + 1);
+    f.seen.clear();
+    app.cli("set roll_expo = 42").unwrap();
+    let _ = app.reboot();
+    assert!(f.wait(5.0, any), "{:?}", f.seen);
+    assert!(told(Saved::Unchanged)(f.session.snapshot(), &f.seen));
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    // Enregistré juste avant de débrancher.
+    let mut app = open();
+    assert_eq!(app.setting("roll_expo").unwrap(), "41");
+    app.cli("set roll_expo = 43").unwrap();
+    app.save().unwrap();
+    drop(f);
+    let versions = store.versions().unwrap();
+    assert_eq!(versions.len(), before + 2);
+    assert_eq!(versions[0].note.unwrap().1, VersionReason::Configurator);
 }
 
 /// Un seul logiciel à la fois : le second n'entre pas, et le premier garde sa place.

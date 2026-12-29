@@ -71,6 +71,7 @@ public:
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) override;
 	virtual void KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device) override;
 	virtual FDroneUiBench Bench() override;
+	virtual bool FindApp() override;
 	virtual bool OpenApp() override;
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;

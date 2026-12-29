@@ -177,6 +177,7 @@ private:
 	void KeepBench(bool bKeep);
 	void SyncBench();
 	FString BenchValue(int32 Row) const;
+	const TCHAR* FailureKey() const;
 	FString BenchSubtitle() const;
 	void BenchAccept();
 	void BenchBack();

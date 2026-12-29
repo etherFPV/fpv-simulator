@@ -247,6 +247,8 @@ public:
 	virtual void KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device) = 0;
 	/** À chaque image. */
 	virtual FDroneUiBench Bench() = 0;
+	/** Cherche de nouveau le logiciel officiel : il a pu être installé entre-temps. */
+	virtual bool FindApp() = 0;
 	/** Ouvre le logiciel officiel, à côté du jeu. */
 	virtual bool OpenApp() = 0;
 	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */

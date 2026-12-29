@@ -24,12 +24,15 @@ public:
 		EApp App = EApp::Unknown;
 		/** Ce que Betaflight demande à chaque moteur, de 0 à 1. */
 		float Motors[4] = {};
-		/** Sauvegardes reçues depuis l'ouverture ; la dernière, et son heure ici. */
-		int32 Saves = 0;
+		/** Compte ce que Betaflight a laissé de ses réglages, le dernier étant `Last` : sauvegarde, reprise après une coupure, ou redémarrage sans rien. */
+		int32 News = 0;
 		ESaved Last = ESaved::Unchanged;
-		FDateTime When;
+		/** Heure ici de la dernière sauvegarde gardée ; 0 : aucune. */
+		FDateTime When = FDateTime(0);
 		/** Un réglage nécessaire au vol manque depuis la dernière sauvegarde. */
 		bool bRepair = false;
+		/** Interrupteur d'armement levé depuis l'ouverture : les manches n'iront à Betaflight qu'une fois baissé. */
+		bool bSwitch = false;
 		/** Le port du logiciel est déjà pris sur cette machine. */
 		bool bShut = false;
 		/** Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre. */
@@ -64,5 +67,6 @@ private:
 	DsSession* Session() const { return Opening.IsReady() ? Opening.Get() : nullptr; }
 	TSharedFuture<DsSession*> Opening;
 	TFunction<void(const TSharedFuture<void>&)> OnClose;
+	double NextOwnerRequest = 0;
 	FView View;
 };

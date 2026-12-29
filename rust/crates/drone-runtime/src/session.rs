@@ -856,15 +856,13 @@ impl Worker {
                     SitlState::Running => {}
                     SitlState::Saved => {
                         // Un refus se dira à la relance, avec sa raison.
-                        let kept = sitl.eeprom().settle(&hardware);
+                        let kept = sitl.settle(&hardware);
                         let kept = kept.unwrap_or(Saved::Unchanged);
                         self.emit(EventKind::FlightControllerSaved(kept));
                         relaunch = true;
                     }
                     SitlState::Crashed(why) => {
-                        if let Ok(kept @ (Saved::Kept | Saved::Restored)) =
-                            sitl.eeprom().settle(&hardware)
-                        {
+                        if let Ok(kept @ (Saved::Kept | Saved::Restored)) = sitl.settle(&hardware) {
                             self.emit(EventKind::FlightControllerSaved(kept));
                         }
                         self.emit(EventKind::FlightControllerCrashed(why));
@@ -872,6 +870,14 @@ impl Worker {
                         relaunch = self.wait_for_relaunch();
                     }
                 }
+            }
+            // Certains onglets du logiciel enregistrent sans redémarrer.
+            if self.bench
+                && !relaunch
+                && self.sim.steps().is_multiple_of(1000)
+                && sitl.keep_saved(&hardware)
+            {
+                self.emit(EventKind::FlightControllerSaved(Saved::Kept));
             }
             let asked = relaunch;
             // Un réglage à corriger rend aussi muet, et le joueur en est déjà averti. Seulement si ce
@@ -1019,6 +1025,10 @@ impl Worker {
             } else {
                 (second, gap) = ((0, 0), 0);
             }
+        }
+        if self.bench {
+            // Le pilote débranche : le réglage enregistré juste avant compte aussi.
+            let _ = sitl.close(&hardware);
         }
         Ok(())
     }

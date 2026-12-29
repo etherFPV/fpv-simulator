@@ -73,12 +73,16 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 	const TPair<EDroneUiSaved, const TCHAR*> Ends[] = { { EDroneUiSaved::Kept, TEXT("etabli.gardee") }, { EDroneUiSaved::Unchanged, TEXT("etabli.identique") }, { EDroneUiSaved::Restored, TEXT("etabli.reprise") } };
 	for (const auto& [Last, Key] : Ends)
 	{
-		++Real.Saves;
+		++Real.News;
 		Real.Last = Last;
-		Real.When = FDateTime(2026, 12, 29, 14, 5, Real.Saves);
 		M.Tick(Now += 0.1);
-		TestTrue(Key, Says(Key) && Value(EDroneUiBenchRow::Save) == FString::Printf(TEXT("14:05:%02d"), Real.Saves));
+		TestTrue(Key, Says(Key) && Value(EDroneUiBenchRow::Save) == TEXT("Aucune reçue"));
 	}
+	Real.When = FDateTime(2026, 12, 29, 14, 5, 9);
+	Real.bSwitch = true;
+	M.Tick(Now += 0.1);
+	TestTrue(TEXT("heure de la sauvegarde ; interrupteur levé, dit"), Value(EDroneUiBenchRow::Save) == TEXT("14:05:09") && Says(TEXT("etabli.interrupteur")));
+	Real.bSwitch = false;
 	Real.bRepair = true;
 	M.Tick(Now += 0.1);
 	TestTrue(TEXT("réparer proposé"), Says(TEXT("etabli.reparer")));
@@ -107,6 +111,13 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 	TestTrue(TEXT("échec dit"), Says(TEXT("etabli.echec.detail")) && Value(EDroneUiBenchRow::Usb) == TEXT("Échec") && Value(EDroneUiBenchRow::Link) == TEXT("Port occupé"));
 	Press(EDroneUiBenchRow::App);
 	TestTrue(TEXT("adresse officielle copiée"), Fake->Copied == TEXT("https://github.com/betaflight/betaflight-app/releases") && !Fake->AppOpened && Says(TEXT("etabli.copie")));
+	Real.bInstalled = true;
+	Press(EDroneUiBenchRow::App);
+	TestTrue(TEXT("installé entre-temps : ouvert"), Fake->AppOpened == 1);
+	Play({ Back });
+	Real = { .bFailed = true, .News = 1, .Last = EDroneUiSaved::Restored };
+	Reopen();
+	TestTrue(TEXT("arrêt pendant une sauvegarde : déjà réparé, et dit"), Says(TEXT("etabli.reprise.arret")));
 	Play({ Back });
 
 	// Réglages abîmés ou Betaflight absent : l'écran qui répare, pas l'établi.

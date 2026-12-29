@@ -731,7 +731,8 @@ impl DsSession {
                 yaw: 0.0,
             },
         };
-        let height = self.planet.as_ref().map_or(0.0, |p| p.start_height_m);
+        let above = self.planet.as_ref().filter(|_| !self.bench);
+        let height = above.map_or(0.0, |p| p.start_height_m);
         let start = Pose {
             ground: ground.ground + DVec3::Z * height,
             ..ground

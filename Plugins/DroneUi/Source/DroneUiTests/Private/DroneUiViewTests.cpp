@@ -234,7 +234,7 @@ static TArray<FDroneUiCase> Cases()
 			Out.Last().Path.Add(Down);
 		}
 	}
-	Screen(TEXT("etabli-connecte"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Down, Down, Down }, [](FDroneUiFakeBackend& F) { F.FakeBench = { .bReady = true, .App = EDroneUiApp::Connected, .Motors = { 100, 100, 100, 100 }, .Saves = 1, .When = FDateTime(2026, 12, 29, 14, 5, 9), .bInstalled = true }; });
+	Screen(TEXT("etabli-connecte"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Down, Down, Down }, [](FDroneUiFakeBackend& F) { F.FakeBench = { .bReady = true, .App = EDroneUiApp::Connected, .Motors = { 100, 100, 100, 100 }, .News = 1, .Last = EDroneUiSaved::Kept, .When = FDateTime(2026, 12, 29, 14, 5, 9), .bInstalled = true }; });
 	Screen(TEXT("etabli-quitter"), 3, { Down, Down, Down, Down, Down, Down, Accept, Back }, [](FDroneUiFakeBackend& F) { F.FakeBench.App = EDroneUiApp::Connected; });
 	Screen(TEXT("etabli-ouvert"), 3, { Down, Down, Down, Down, Down, Down, Accept, Accept });
 	const auto Lost = [](FDroneUiFakeBackend& F) { F.FakeBench = { .bFailed = true, .bShut = true, .bOpenNetwork = true }; };
@@ -242,7 +242,7 @@ static TArray<FDroneUiCase> Cases()
 	Screen(TEXT("etabli-copie"), 3, { Down, Down, Down, Down, Down, Down, Accept, Accept }, Lost);
 	Screen(TEXT("etabli-echec"), 3, { Down, Down, Down, Down, Down, Down, Accept }, Lost);
 	Screen(TEXT("etabli-port"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Down, Down }, Lost);
-	Screen(TEXT("etabli-gardee"), 3, { Down, Down, Down, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeBench.Saves = 1; F.FakeBench.Last = EDroneUiSaved::Kept; });
+	Screen(TEXT("etabli-gardee"), 3, { Down, Down, Down, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeBench.News = 1; F.FakeBench.Last = EDroneUiSaved::Kept; });
 	Screen(TEXT("etabli-reparer"), 3, { Down, Down, Down, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeBench.bRepair = true; });
 	for (int32 i = 0; i < 7; ++i)
 	{

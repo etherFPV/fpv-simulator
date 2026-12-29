@@ -115,7 +115,8 @@
 #define DS_EVENT_GATE 3
 
 /*
- Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`.
+ Betaflight s'est arrêté, et redémarre seul s'il n'a pas planté. `object` : `DS_SAVED_*`. À
+ l'établi, aussi pour un enregistrement sans arrêt.
  */
 #define DS_EVENT_FC_SAVED 4
 
@@ -125,7 +126,7 @@
 #define DS_SAVED_UNCHANGED 0
 
 /*
- Nouvelle version gardée.
+ Enregistré ; une version de plus, si le contenu change.
  */
 #define DS_SAVED_KEPT 1
 

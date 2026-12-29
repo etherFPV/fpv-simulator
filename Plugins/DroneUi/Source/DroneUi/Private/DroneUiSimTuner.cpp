@@ -84,7 +84,7 @@ void FDroneUiSimBackend::KeepBench(bool bKeep, const FString& Drone, const FStri
 	if (bKeep)
 	{
 		FString Error;
-		BetaflightApp = FDroneSimBench::FindApp();
+		FindApp();
 		BenchNow = Sim.OpenBench(Drone, World, Device, Error);
 		UE_CLOG(!BenchNow, LogDroneUiTuner, Warning, TEXT("DRONEUI_ETABLI %s"), *Error);
 	}
@@ -93,12 +93,18 @@ void FDroneUiSimBackend::KeepBench(bool bKeep, const FString& Drone, const FStri
 FDroneUiBench FDroneUiSimBackend::Bench()
 {
 	const FDroneSimBench::FView View = BenchNow ? BenchNow->Read() : FDroneSimBench::FView{ .bFailed = true };
-	FDroneUiBench Out{ .bFailed = View.bFailed, .bReady = View.bReady, .App = (EDroneUiApp)View.App, .Saves = View.Saves, .Last = (EDroneUiSaved)View.Last, .When = View.When, .bRepair = View.bRepair, .bShut = View.bShut, .bOpenNetwork = View.bOpenNetwork, .bInstalled = !BetaflightApp.IsEmpty() };
+	FDroneUiBench Out{ .bFailed = View.bFailed, .bReady = View.bReady, .App = (EDroneUiApp)View.App, .News = View.News, .Last = (EDroneUiSaved)View.Last, .When = View.When, .bRepair = View.bRepair, .bSwitch = View.bSwitch, .bShut = View.bShut, .bOpenNetwork = View.bOpenNetwork, .bInstalled = !BetaflightApp.IsEmpty() };
 	for (int32 i = 0; i < 4; ++i)
 	{
 		Out.Motors[i] = FMath::RoundToInt32(100 * View.Motors[i]);
 	}
 	return Out;
+}
+
+bool FDroneUiSimBackend::FindApp()
+{
+	BetaflightApp = FDroneSimBench::FindApp();
+	return !BetaflightApp.IsEmpty();
 }
 
 bool FDroneUiSimBackend::OpenApp()

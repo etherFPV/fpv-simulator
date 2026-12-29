@@ -692,6 +692,28 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 	S.Down(2);
 	S.Tap({ Cross });
 	S.Reach(TEXT("retour au menu"), EDroneUiScreen::PreFlight);
+
+	// À l'établi, les manches vont à Betaflight : armé, il demande des moteurs, qui ne tournent pas.
+	S.Tap({ Circle });
+	S.Reach(TEXT("ton drone, après le vol"), EDroneUiScreen::Hangar);
+	S.Down((int32)EDroneUiHangar::Betaflight - (int32)EDroneUiHangar::Fly);
+	S.Tap({ Cross });
+	S.Reach(TEXT("établi à la manette"), EDroneUiScreen::Bench);
+	auto Motors = [](const FDroneUiModel& M) { return M.Rows()[(int32)EDroneUiBenchRow::Motors].Value; };
+	S.Wait(12);
+	S.Check(TEXT("désarmé : rien de demandé"), [Motors](const FDroneUiModel& M) { return Motors(M) == TEXT("0 · 0 · 0 · 0 %"); });
+	S.Tap({ Triangle });
+	S.Axis(ThrottleAxis, 20);
+	S.Steps.Add({ TEXT("manches lues par Betaflight"), nullptr, [Ui = S.Ui, Motors]
+		{
+			const FString Now = Motors(*(*Ui)->GetModel());
+			return Now[0] != TEXT('0') && !Now.Contains(TEXT("· 0"));
+		}, 5 });
+	S.Photo(TEXT("etabli-manette-nuit"));
+	S.Axis(ThrottleAxis, 128);
+	S.Tap({ Triangle });
+	S.Tap({ Circle });
+	S.Reach(TEXT("établi quitté"), EDroneUiScreen::Hangar);
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
 }
@@ -780,7 +802,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Reach(TEXT("en vol, posé"), EDroneUiScreen::Flight, 30);
 	S.Steps.Add({ TEXT("autre fenêtre"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(false); } });
 	S.Wait(6);
-	S.Steps.Add({ TEXT("port fermé"), [this] { FRealApp App; TestFalse(TEXT("en vol, le logiciel n'entre pas"), App.Connect() && App.Ask(1).Num()); } });
+	S.Steps.Add({ TEXT("port fermé"), [this] { FRealApp App; TestFalse(TEXT("en vol, le logiciel n'entre pas"), App.Connect()); } });
 	S.Check(TEXT("changer de fenêtre ne met pas en pause"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Flight; });
 	S.Steps.Add({ TEXT("retour au jeu"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(true); } });
 	S.Press({ EKeys::Escape });

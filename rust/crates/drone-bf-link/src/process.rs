@@ -1,5 +1,5 @@
 //! Lancement, surveillance, relance et arrêt de Betaflight SITL.
-use crate::eeprom::{EepromStore, verify};
+use crate::eeprom::{EepromStore, Saved, verify};
 use crate::msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};
 use crate::priority::{Priority, priority_of, raise_current_thread};
 use crate::relay::Relay;
@@ -56,6 +56,8 @@ pub struct SitlProcess {
     store: EepromStore,
     child: Running,
     relay: Option<Relay>,
+    /// Dernière écriture des réglages déjà traitée, puis celle vue au dernier regard.
+    written: [Option<SystemTime>; 2],
     _same_thread: PhantomData<*const ()>,
 }
 
@@ -84,6 +86,7 @@ impl SitlProcess {
         Ok(Self {
             network: network.clone(),
             paths,
+            written: [written(&store); 2],
             store,
             child,
             relay: None,
@@ -122,6 +125,7 @@ impl SitlProcess {
         let _lock = self.store.lock()?;
         self.child.stop();
         self.child = start(&self.network, &self.paths, &self.store, cancelled)?;
+        self.written = [written(&self.store); 2];
         if let Some(relay) = &self.relay {
             relay.follow(self.pid());
         }
@@ -139,6 +143,33 @@ impl SitlProcess {
 
     pub fn eeprom(&self) -> &EepromStore {
         &self.store
+    }
+
+    /// Betaflight vient de s'arrêter : garde ce qu'il a enregistré, fait sur ce matériel, ou remet
+    /// la dernière version si l'écriture a été coupée.
+    pub fn settle(&mut self, hardware: &str) -> Result<Saved, LinkError> {
+        let now = written(&self.store);
+        let saved = self.store.settle(hardware, now != self.written[0])?;
+        self.written = [written(&self.store); 2];
+        Ok(saved)
+    }
+
+    /// Garde ce que Betaflight a enregistré sans s'arrêter. À appeler une fois par seconde : une
+    /// écriture ne compte que finie, donc vue deux fois de suite.
+    pub fn keep_saved(&mut self, hardware: &str) -> bool {
+        let now = written(&self.store);
+        let still = std::mem::replace(&mut self.written[1], now) == now;
+        still
+            && now != self.written[0]
+            && self.store.check().is_ok()
+            && matches!(self.settle(hardware), Ok(Saved::Kept))
+    }
+
+    /// Arrête Betaflight et garde ce qu'il a enregistré.
+    pub fn close(mut self, hardware: &str) -> Result<Saved, LinkError> {
+        self.relay = None;
+        self.child.stop();
+        self.settle(hardware)
     }
 
     /// Betaflight muet, cause inconnue : ajoute l'état de ses threads à `betaflight-muet.txt`, à
@@ -174,6 +205,10 @@ impl Drop for SitlProcess {
         // Un fichier abîmé sera signalé au prochain lancement.
         let _ = self.store.record();
     }
+}
+
+fn written(store: &EepromStore) -> Option<SystemTime> {
+    fs::metadata(store.file()).and_then(|m| m.modified()).ok()
 }
 
 /// Chemins réels, ancien processus arrêté, ports libres. Garder le verrou rendu jusqu'à la fin
