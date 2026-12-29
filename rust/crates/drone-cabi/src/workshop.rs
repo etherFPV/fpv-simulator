@@ -4,13 +4,14 @@ use crate::catalog::check_code;
 use crate::session::{Failure, text};
 use crate::types::*;
 use content_id::LOCAL;
+use drone_bf_link::EepromStore;
 use drone_spec::{Kind, Part};
 use hangar_core::Refusal;
 use hangar_core::catalog::models;
 use hangar_core::flight::{Flight, Problem};
 use hangar_core::workspace::{Base, Change, Check, Programs, Report, Workspace};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -59,16 +60,21 @@ pub struct DsWorkshop {
 }
 
 impl DsWorkshop {
-    pub fn open(data: &Path, programs: Programs) -> Result<Self, Failure> {
-        Self::limited(data, programs, MAX_FLIGHT)
+    pub fn open(data: &Path, programs: Programs, settings: PathBuf) -> Result<Self, Failure> {
+        Self::limited(data, programs, settings, MAX_FLIGHT)
     }
 
-    fn limited(data: &Path, programs: Programs, limit: Duration) -> Result<Self, Failure> {
-        let (data, mut programs) = (data.to_owned(), Some(programs));
+    fn limited(
+        data: &Path,
+        programs: Programs,
+        settings: PathBuf,
+        limit: Duration,
+    ) -> Result<Self, Failure> {
+        let (data, mut programs) = (data.to_owned(), Some((programs, settings)));
         let mut bench = None;
         Self::start(move |order, stop| {
-            if let Some(programs) = programs.take() {
-                return match Bench::open(&data, programs, limit) {
+            if let Some((programs, settings)) = programs.take() {
+                return match Bench::open(&data, programs, settings, limit) {
                     Ok((mut opened, parts)) => {
                         let mut answer = opened.obey(order, stop);
                         answer.parts = Some(parts);
@@ -280,6 +286,8 @@ fn problem(e: &Refusal) -> u32 {
 struct Bench {
     workspace: Workspace,
     programs: Programs,
+    /// Réglages Betaflight du 5 pouces livré, le modèle des copies.
+    settings: PathBuf,
     limit: Duration,
     /// Identifiants des pièces, dans l'ordre montré.
     ids: [Vec<String>; 3],
@@ -300,7 +308,12 @@ type Parts = [Vec<DsWorkshopPart>; 3];
 
 impl Bench {
     /// Avec les pièces montrées. La raison d'un échec porterait un chemin de la machine.
-    fn open(data: &Path, programs: Programs, limit: Duration) -> Result<(Self, Parts), u32> {
+    fn open(
+        data: &Path,
+        programs: Programs,
+        settings: PathBuf,
+        limit: Duration,
+    ) -> Result<(Self, Parts), u32> {
         let workspace = Workspace::open(data).map_err(|_| DS_WORKSHOP_FILES)?;
         let ids = SLOTS.map(|(_, kind)| {
             let all = workspace.catalog.entries();
@@ -315,6 +328,7 @@ impl Bench {
         let bench = Self {
             workspace,
             programs,
+            settings,
             limit,
             ids,
             rows: vec![],
@@ -436,6 +450,12 @@ impl Bench {
         let base = &self.rows[self.drone].base;
         let kept = self.workspace.keep(base, &self.changes(), WHY);
         let id = kept.map_err(|e| problem(&e))?;
+        if matches!(base, Base::Model(_)) {
+            let mut own = self.settings.clone().into_os_string();
+            own.push(format!("-{LOCAL}/{id}"));
+            // Raté : la copie part avec les réglages calculés pour elle, et reste « jamais réglée ».
+            let _ = EepromStore::new(Path::new(&own)).adopt(&EepromStore::new(&self.settings));
+        }
         // Retrouvé par `reload`, à sa nouvelle révision.
         self.rows[self.drone].base = Base::Drone(id, 0);
         self.wanted = [DS_WORKSHOP_SAME; 3];
@@ -609,7 +629,6 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt as _;
-    use std::path::PathBuf;
 
     /// Dossier du joueur, avec un faux programme de vol.
     struct Player(PathBuf);
@@ -646,7 +665,7 @@ mod tests {
                 headless: self.0.join("vol"),
                 betaflight: self.0.join("betaflight"),
             };
-            let w = DsWorkshop::limited(&self.0.join("data"), programs, limit);
+            let w = DsWorkshop::limited(&self.0.join("data"), programs, "/absent".into(), limit);
             let w = w.unwrap_or_else(|e| panic!("{}", e.explain().1));
             assert_eq!(done(&w).problem, DS_WORKSHOP_OK);
             w
@@ -921,7 +940,9 @@ mod tests {
             headless: "/absent".into(),
             betaflight: "/absent".into(),
         };
-        let w = DsWorkshop::open(&p.0.join("data"), programs).ok().unwrap();
+        let w = DsWorkshop::open(&p.0.join("data"), programs, "/absent".into())
+            .ok()
+            .unwrap();
         let v = done(&w);
         assert_eq!((v.problem, v.drone_count), (DS_WORKSHOP_FILES, 0));
         assert_eq!(ask(&w, DS_WORKSHOP_KEEP).problem, DS_WORKSHOP_FILES);

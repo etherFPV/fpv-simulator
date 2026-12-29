@@ -22,6 +22,7 @@ mod wind;
 mod workshop;
 
 pub use catalog::{DsCatalog, DsOffers};
+use content_id::LOCAL;
 pub use controls::DsControls;
 use glam::DVec2;
 use hangar_core::workspace::Programs;
@@ -465,10 +466,13 @@ pub struct DsApi {
     /// joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
     /// du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
     /// choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+    /// `settings` : `workdir` du 5 pouces livré. Une copie gardée reçoit une fois les réglages que
+    /// le pilote y a faits, dans `settings`, un tiret, puis l'identifiant du nouveau drone.
     pub open_workshop: unsafe extern "C" fn(
         data: *const c_char,
         headless: *const c_char,
         betaflight: *const c_char,
+        settings: *const c_char,
         out: *mut *mut DsWorkshop,
         error: *mut c_char,
         error_len: usize,
@@ -510,6 +514,15 @@ pub struct DsApi {
     /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
     /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
     pub get_duel: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32,
+    /// Met dans `out` `DS_PREPARED_*`. Mêmes `drone`, `world` et `workdir` que `open_tuner`. Lit
+    /// le disque, sans lancer Betaflight.
+    pub drone_prepared: unsafe extern "C" fn(
+        c: *const DsCatalog,
+        drone: *const c_char,
+        world: *const c_char,
+        workdir: *const c_char,
+        out: *mut u32,
+    ) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -609,6 +622,7 @@ static API: DsApi = DsApi {
     open_player_library,
     get_lesson_person,
     get_duel,
+    drone_prepared,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -1082,6 +1096,30 @@ unsafe extern "C" fn open_tuner(
     }
 }
 
+unsafe extern "C" fn drone_prepared(
+    c: *const DsCatalog,
+    drone: *const c_char,
+    world: *const c_char,
+    workdir: *const c_char,
+    out: *mut u32,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(c, |c| {
+            let (id, workdir) = (wanted(c, drone)?.1, profiles(workdir)?);
+            let own = catalog::resolve(id)?.extension() == LOCAL;
+            let world = match world.is_null() {
+                true => None,
+                false => Some(c.world(wanted(c, world)?.1)?),
+            };
+            put(
+                out,
+                tuning::prepared(&c.drone(id)?, own, workdir, world.as_ref()),
+            )
+        })
+    }
+}
+
 unsafe extern "C" fn tuner_view(t: *const DsTuner, out: *mut DsTunerView) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { control(t, |t| put(out, t.view())) }
@@ -1117,6 +1155,7 @@ unsafe extern "C" fn open_workshop(
     data: *const c_char,
     headless: *const c_char,
     betaflight: *const c_char,
+    settings: *const c_char,
     out: *mut *mut DsWorkshop,
     error: *mut c_char,
     error_len: usize,
@@ -1128,7 +1167,7 @@ unsafe extern "C" fn open_workshop(
                 headless: path(headless)?,
                 betaflight: path(betaflight)?,
             };
-            DsWorkshop::open(&profiles(data)?, programs)
+            DsWorkshop::open(&profiles(data)?, programs, path(settings)?)
         })
     }
 }

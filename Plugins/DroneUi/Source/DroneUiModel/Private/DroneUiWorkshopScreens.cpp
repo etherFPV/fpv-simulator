@@ -398,6 +398,8 @@ void FDroneUiModel::ShopAccept()
 		// La vérification n'est pas obligatoire : l'écran dit « Jamais vérifié » et laisse voler.
 		Pilot.Choice.Drone = Shop.Drones[Drawn.Drone].Id;
 		Open(EDroneUiScreen::PreFlight);
+		// L'atelier fermé, ce drone est dans la liste.
+		FollowDrone();
 	}
 }
 
@@ -418,7 +420,7 @@ void FDroneUiModel::ShopBack()
 	}
 	else
 	{
-		Open(EDroneUiScreen::Home);
+		Open(bFromHangar ? EDroneUiScreen::Hangar : EDroneUiScreen::Home);
 	}
 }
 
@@ -501,6 +503,11 @@ void FDroneUiModel::SyncShop()
 	}
 	else if (!Shop.Problem && Asked == EDroneUiWorkshopAction::Keep)
 	{
+		if (bFromHangar && Shop.Drones.IsValidIndex(Shop.Draft.Drone))
+		{
+			// Le pilote prépare ce drone : c'est lui qu'il retrouve, copie comprise.
+			Pilot.Choice.Drone = Shop.Drones[Shop.Draft.Drone].Id;
+		}
 		// Un drone déjà volé garde ses réglages : ceux de la nouvelle pièce ne s'y mettent pas seuls.
 		Notify({ bShopCopy ? TEXT("atelier.garde.copie") : TEXT("atelier.garde"), {} });
 	}

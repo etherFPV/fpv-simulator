@@ -46,6 +46,8 @@ private:
 	TSharedRef<SWidget> Help();
 	/** Écran Commandes : la manette ou les voies de la radio, en mouvement. Wide : place du dessin ; Tall : hauteur des lignes. */
 	TSharedRef<SWidget> Pilot(double Wide, double Tall) const;
+	/** Dessin et fiche du drone choisi. */
+	TSharedRef<SWidget> Craft(double Wide, double Tall) const;
 	double Measure(const FString& Content, double Size, bool bBold, double Scale = 1) const;
 	/** Avant le vol : une colonne par partie de ligne, à la taille de son plus long texte. */
 	struct FColumns

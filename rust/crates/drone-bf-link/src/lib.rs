@@ -25,7 +25,9 @@ mod space;
 mod status;
 mod tuning;
 
-pub use eeprom::{EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, VersionReason};
+pub use eeprom::{
+    EepromDefect, EepromStore, EepromVersion, KEPT_VERSIONS, Prepared, VersionReason,
+};
 pub use error::{LinkError, MspError};
 pub use link::{LinkStats, SitlLink};
 pub use msp::{CONFIGURATOR_PORT, GAME_PORT, MspClient};

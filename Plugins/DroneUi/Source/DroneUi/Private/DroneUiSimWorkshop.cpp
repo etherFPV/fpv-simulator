@@ -26,6 +26,12 @@ static TOptional<FDroneUiReport> FromWorkshop(const TOptional<FDroneSimWorkshop:
 	return Out;
 }
 
+EDroneUiPrepared FDroneUiSimBackend::Prepared(const FString& Drone, const FString& World) const
+{
+	// INDEX_NONE, puis DS_PREPARED_*.
+	return EDroneUiPrepared(Sim.ReadPrepared(Drone, World) + 1);
+}
+
 void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 {
 	if (Shop && ShopSeen.bKept && !ShopSeen.bBusy)

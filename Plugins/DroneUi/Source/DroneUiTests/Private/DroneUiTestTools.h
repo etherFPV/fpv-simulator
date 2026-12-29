@@ -18,6 +18,15 @@ inline FDroneUiTexts DroneUiLoadTexts(const TCHAR* Language)
 	return Texts;
 }
 
+/** De l'accueil à « Avant le vol », par « Ton drone ». */
+inline void DroneUiToPreFlight(FDroneUiModel& M)
+{
+	for (const EDroneUiAction Action : { EDroneUiAction::Accept, EDroneUiAction::Down, EDroneUiAction::Accept })
+	{
+		M.Do(Action, EDroneUiInput::Keyboard);
+	}
+}
+
 /** Mars avec son drone, et la Lune sans air, dans un faux simulateur. Le drone de base ne vole pas sur Mars. */
 inline void DroneUiAddWorlds(FDroneUiFakeBackend& Fake)
 {

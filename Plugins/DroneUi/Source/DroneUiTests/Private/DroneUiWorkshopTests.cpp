@@ -147,9 +147,9 @@ bool FDroneUiWorkshopFailedTest::RunTest(const FString&)
 	const FString Reminder = TEXT("Vérification ratée : ce drone peut mal voler.");
 	TestTrue(TEXT("rappelé avant le vol"), P.In(EDroneUiScreen::PreFlight) && P.M().Subtitle() == Reminder);
 	TestTrue(TEXT("vol permis"), P.M().Verdict().Name != TEXT("Vol impossible"));
-	P.Play({ Down, Down, Right });
+	P.Play({ Back, Right, Down, Accept });
 	TestTrue(TEXT("autre drone : aucun rappel"), P.M().Subtitle() != Reminder);
-	P.Play({ Left, Back, Accept });
+	P.Play({ Back, Up, Left, Back, Accept });
 	P.M().Tick(1);
 	TestTrue(TEXT("l'atelier s'ouvre sur ce drone"), P.Value(Craft) == TEXT("5 pouces générique 2") && P.Value(Check) == TEXT("Ratée"));
 	P.Go(Battery);

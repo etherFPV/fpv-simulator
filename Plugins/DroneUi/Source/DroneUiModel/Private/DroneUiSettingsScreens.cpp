@@ -364,6 +364,11 @@ void FDroneUiModel::MoreBack()
 
 void FDroneUiModel::BackToSettings()
 {
+	if (bFromHangar)
+	{
+		Open(EDroneUiScreen::Hangar);
+		return;
+	}
 	const int32 Row = DroneUiSettings + (int32)Current - (int32)EDroneUiScreen::Controls;
 	Open(EDroneUiScreen::Settings);
 	Chosen[(int32)EDroneUiScreen::Settings] = Row;

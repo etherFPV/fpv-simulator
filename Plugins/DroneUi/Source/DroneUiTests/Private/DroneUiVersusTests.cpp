@@ -19,7 +19,7 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 			M.Do(Action, EDroneUiInput::Keyboard);
 		}
 	};
-	Play({ Accept, Down, Down, Down, Down });
+	Play({ Accept, Down, Accept, Down, Down, Down, Down });
 	// Neuf courses, toutes différentes, après les deux autres modes.
 	TSet<FString> Names;
 	for (int32 i = 0; i < 11; ++i)
@@ -55,7 +55,7 @@ bool FDroneUiVersusTest::RunTest(const FString&)
 		Mine.Choice.Drone = Built.Id;
 		Mine.Choice.Mode = Mode;
 		FDroneUiModel Own(Fake, DroneUiLoadTexts(TEXT("fr")), Mine);
-		Own.Do(Accept, EDroneUiInput::Keyboard);
+		DroneUiToPreFlight(Own);
 		const FDroneUiModel::FPair Said = Own.Verdict();
 		TestTrue(TEXT("drone de l'atelier : ") + Said.Detail, Own.Choice().Drone == Built.Id && Said.Name == TEXT("Vol impossible") && Said.Detail.Contains(TEXT("atelier")) && Said.Detail.EndsWith(TEXT("Autre.")));
 	}
@@ -122,7 +122,7 @@ bool FDroneUiDuelTest::RunTest(const FString&)
 			M.Do(Action, EDroneUiInput::Keyboard);
 		}
 	};
-	Play({ Accept, Down, Down, Down, Down });
+	Play({ Accept, Down, Accept, Down, Down, Down, Down });
 	TSet<FString> Names;
 	for (int32 i = 0; i < 20; ++i)
 	{

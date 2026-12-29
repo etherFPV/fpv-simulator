@@ -599,14 +599,14 @@ bool FDroneUiProblemsTest::RunTest(const FString&)
 		else if (Name == TEXT("vol"))
 		{
 			P.Fake->bFlies = true;
-			P.Play({ Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
+			P.Play({ Accept, Down, Accept, Down, Down, Down, Down, Down, Down, Down, Accept });
 			for (int32 i = 0; i < 200; ++i)
 			{
 				P.M().Tick(i);
 			}
 			P.Fake->Crash = FDroneUiMessage{ TEXT("refus.texte"), { { TEXT("texte"), TEXT("/ailleurs/pilote/secret a planté") } } };
 			P.M().Tick(200);
-			P.Play({ Back });
+			P.Play({ Back, Back });
 		}
 		else if (Name == TEXT("ecriture"))
 		{

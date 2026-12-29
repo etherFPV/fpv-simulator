@@ -67,6 +67,7 @@ FDroneUiFakeBackend::FDroneUiFakeBackend()
 	Drone.Name = TEXT("5 pouces 6S");
 	Drone.Mass = 0.7;
 	Drone.Cells = 6;
+	Drone.Width = 0.31;
 
 	for (const auto& [Id, French, English, Wind, Gust] : { TTuple<const TCHAR*, const TCHAR*, const TCHAR*, double, double>(TEXT("calme"), TEXT("Calme"), TEXT("Calm"), 0, 0), { TEXT("venteux"), TEXT("Venteux"), TEXT("Windy"), 6, 9 } })
 	{

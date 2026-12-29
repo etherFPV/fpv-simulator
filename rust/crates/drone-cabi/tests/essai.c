@@ -1184,6 +1184,10 @@ static void vol(const char *base, char **a) {
   VERIFIER(api->set_weather(s, NULL, 0, NULL, 0) == DS_OK);
   dormir(0.1);
   VERIFIER(api->get_weather(s, &w) == DS_ERROR_STATE && api->sample_wind(s, p[0], 1, 0, v1[0]) == DS_OK && v1[0][0] == 0);
+  /* Premier vol : ses réglages sont notés faits pour ce drone, donc pas pour un autre. */
+  uint32_t reglages = 9;
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, a[2], &reglages) == DS_OK && reglages == DS_PREPARED_READY);
+  VERIFIER(api->drone_prepared(c, "reference-5inch-6s", NULL, a[2], &reglages) == DS_OK && reglages == DS_PREPARED_READY);
   VERIFIER(api->close_catalog(c) == DS_OK);
   DsStats m;
   VERIFIER(api->get_stats(s, &m) == DS_OK && m.steps > 1000);
@@ -2179,6 +2183,12 @@ static void reglages(const char *base) {
   VERIFIER(api->open_tuner(c, "absent", NULL, "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
   VERIFIER(api->open_tuner(c, "5inch-6s", NULL, "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->open_tuner(c, "5inch-6s", "absent", "x", "x", &t, NULL, 0) == DS_ERROR_FAILED && !t);
+  uint32_t etat = 9;
+  VERIFIER(api->drone_prepared(NULL, "5inch-6s", NULL, "x", &etat) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "", &etat) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "x", NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->drone_prepared(c, "absent", NULL, "x", &etat) == DS_ERROR_FAILED && etat == 9);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, "x", &etat) == DS_OK && etat == DS_PREPARED_NEVER);
   VERIFIER(api->open_tuner(c, "5inch-6s", "mars", "x", "x", &t, pourquoi, sizeof pourquoi) == DS_ERROR_FAILED && strstr(pourquoi, "mars-5kg"));
   VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_view(NULL, &vue) == DS_ERROR_ARGUMENT);
@@ -2242,6 +2252,50 @@ static void reglages_ouverts(const char *base, char **a) {
   VERIFIER(api->close_tuner(t) == DS_OK && api->close_catalog(c) == DS_OK);
 }
 
+static DsWorkshopView finir(DsWorkshop *w);
+static DsWorkshopView demander(DsWorkshop *w, uint32_t action);
+static void effacer_joueur(void);
+
+/* Un montage gardé reçoit une fois les réglages que le pilote a faits sur le 5 pouces livré, à l'octet près. */
+static void copie_reglee(const char *base, const char *dossier) {
+  DsWorkshop *w;
+  DsCatalog *c;
+  char data[64], neuf[600], ordre[1400];
+  uint32_t etat = 9;
+  const uint32_t meme[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
+  uint32_t autre[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, 0};
+  snprintf(neuf, sizeof neuf, "%s-" COMPOSE, dossier);
+  snprintf(ordre, sizeof ordre, "rm -rf '%s-local'", dossier);
+  VERIFIER(system(ordre) == 0 && mkdtemp(joueur));
+  snprintf(data, sizeof data, "%s/joueur", joueur);
+  VERIFIER(api->open_workshop(data, "/absent", "/absent", dossier, &w, NULL, 0) == DS_OK);
+  finir(w);
+  VERIFIER(api->workshop_try(w, 0, &meme) == DS_OK && !finir(w).problem);
+  /* Fermé aussitôt : la copie est faite quand même. */
+  VERIFIER(api->workshop_do(w, DS_WORKSHOP_KEEP) == DS_OK && api->close_workshop(w) == DS_OK);
+  snprintf(ordre, sizeof ordre, "cmp '%s/eeprom.bin' '%s/eeprom.bin'", dossier, neuf);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_player_library(base, NULL, data, &c, NULL, 0) == DS_OK);
+  VERIFIER(api->drone_prepared(c, COMPOSE, NULL, neuf, &etat) == DS_OK && etat == DS_PREPARED_CHANGED);
+  VERIFIER(api->close_catalog(c) == DS_OK);
+
+  /* Une autre batterie : pas un octet des réglages ne change. */
+  snprintf(ordre, sizeof ordre, "cp '%s/eeprom.bin' '%s/avant'", neuf, neuf);
+  VERIFIER(system(ordre) == 0);
+  VERIFIER(api->open_workshop(data, "/absent", "/absent", dossier, &w, NULL, 0) == DS_OK);
+  VERIFIER(!finir(w).problem);
+  DsWorkshopView v = {0};
+  for (; autre[2] < 4; autre[2]++) {
+    VERIFIER(api->workshop_try(w, 1, &autre) == DS_OK);
+    v = finir(w);
+    if (v.has_after && v.after.mass_kg != v.before.mass_kg) break;
+  }
+  VERIFIER(autre[2] < 4 && demander(w, DS_WORKSHOP_KEEP).kept && api->close_workshop(w) == DS_OK);
+  snprintf(ordre, sizeof ordre, "cmp '%s/eeprom.bin' '%s/avant'", neuf, neuf);
+  VERIFIER(system(ordre) == 0);
+  effacer_joueur();
+}
+
 /* Le vrai Betaflight : un refus ne change rien, un réglage reste, l'origine revient. */
 static void reglages_vrais(const char *base, char **a) {
   DsCatalog *c;
@@ -2250,10 +2304,15 @@ static void reglages_vrais(const char *base, char **a) {
   snprintf(dossier, sizeof dossier, "%s-reglages", a[2]);
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
   VERIFIER(api->open_tuner(c, "5inch-6s", NULL, a[0], dossier, &t, NULL, 0) == DS_OK);
-  VERIFIER(api->close_catalog(c) == DS_OK);
+  uint32_t etat = 9;
   VERIFIER(api->tuner_do(t, DS_TUNER_READ, 0) == DS_ERROR_STATE); /* une demande à la fois */
   DsTunerView vue = attendre(t);
   VERIFIER(vue.has_tuning && !vue.problem && !vue.done && !vue.open_network);
+  /* Réglages vus : le drone est prêt. Un drone livré n'a jamais d'autres pièces. */
+  VERIFIER(api->drone_prepared(c, "5inch-6s", NULL, dossier, &etat) == DS_OK && etat == DS_PREPARED_READY);
+  VERIFIER(api->drone_prepared(c, "reference-5inch-6s", NULL, dossier, &etat) == DS_OK && etat == DS_PREPARED_READY);
+  VERIFIER(api->drone_prepared(c, "5inch-6s", "titan", dossier, &etat) == DS_OK && etat == DS_PREPARED_NEVER);
+  VERIFIER(api->close_catalog(c) == DS_OK);
   VERIFIER(api->tuner_apply(t, NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR + 1, 0) == DS_ERROR_ARGUMENT);
   const DsTuning origine = vue.tuning;
@@ -2278,6 +2337,7 @@ static void reglages_vrais(const char *base, char **a) {
   VERIFIER(api->tuner_do(t, DS_TUNER_REPAIR, 0) == DS_OK);
   vue = attendre(t);
   VERIFIER(!vue.problem && vue.tuning.angle_limit == 40);
+  copie_reglee(base, dossier);
   VERIFIER(api->tuner_do(t, DS_TUNER_RESTORE, 999999) == DS_OK);
   vue = attendre(t);
   VERIFIER(vue.problem == DS_TUNING_CHANGED && vue.tuning.angle_limit == 40);
@@ -2287,8 +2347,8 @@ static void reglages_vrais(const char *base, char **a) {
   const double debut = maintenant();
   VERIFIER(api->close_tuner(t) == DS_OK && maintenant() - debut < 3);
 
-  /* Titan : son préréglage est lu, un réglage y reste, et rien de la Terre ne bouge. */
   char ordre[2048];
+  /* Titan : son préréglage est lu, un réglage y reste, et rien de la Terre ne bouge. */
   snprintf(ordre, sizeof ordre, "rm -rf '%s-terre' && cp -r '%s' '%s-terre'", dossier, dossier, dossier);
   VERIFIER(system(ordre) == 0);
   VERIFIER(api->open_catalog(base, &c, NULL, 0) == DS_OK);
@@ -2368,13 +2428,13 @@ static void atelier(const char *base) {
   VERIFIER(system(ordre) == 0);
   empreinte(avant);
 
-  VERIFIER(api->open_workshop(NULL, "x", "x", &w, m, sizeof m) == DS_ERROR_ARGUMENT && !w && m[0]);
-  VERIFIER(api->open_workshop("", "x", "x", &w, NULL, 0) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->open_workshop(data, "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_workshop(NULL, "x", "x", "x", &w, m, sizeof m) == DS_ERROR_ARGUMENT && !w && m[0]);
+  VERIFIER(api->open_workshop("", "x", "x", "x", &w, NULL, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->open_workshop(data, "x", "x", "x", NULL, NULL, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->workshop_view(NULL, &v) == DS_ERROR_ARGUMENT && api->workshop_do(NULL, DS_WORKSHOP_KEEP) == DS_ERROR_ARGUMENT);
   VERIFIER(api->close_workshop(NULL) == DS_OK);
 
-  VERIFIER(api->open_workshop(data, "/absent", "/absent", &w, m, sizeof m) == DS_OK && !m[0]);
+  VERIFIER(api->open_workshop(data, "/absent", "/absent", "/absent", &w, m, sizeof m) == DS_OK && !m[0]);
   VERIFIER(api->workshop_view(w, &v) == DS_OK && (v.busy || v.done == 1));
   v = finir(w);
   VERIFIER(!v.problem && v.done == 1 && v.drone_count == 1 && v.has_before && !v.kept && !v.finding_count);
@@ -2457,7 +2517,7 @@ static void atelier_vole(const char *base, char **a) {
   atelier(base);
   snprintf(data, sizeof data, "%s/joueur", joueur);
   const char *headless = getenv("DRONE_HEADLESS");
-  VERIFIER(api->open_workshop(data, headless ? headless : "/absent", a[0], &w, NULL, 0) == DS_OK);
+  VERIFIER(api->open_workshop(data, headless ? headless : "/absent", a[0], "/absent", &w, NULL, 0) == DS_OK);
   finir(w);
   const uint32_t meme[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
   VERIFIER(api->workshop_try(w, 1, &meme) == DS_OK && finir(w).kept);

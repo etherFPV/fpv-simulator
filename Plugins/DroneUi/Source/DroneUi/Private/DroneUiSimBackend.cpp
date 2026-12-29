@@ -64,6 +64,7 @@ void FDroneUiSimBackend::ReadContents()
 			Drone.EarthProblem = One.EarthProblem;
 			Drone.Mass = One.Mass;
 			Drone.Cells = One.Cells;
+			Drone.Width = One.Width;
 			Drone.bCheckFailed = One.bCheckFailed;
 		}
 		else if (One.Kind == TEXT("weather"))

@@ -362,6 +362,30 @@ TSharedRef<SWidget> SDroneUi::Pilot(double Wide, double Tall) const
 	return SNew(SBox).MinDesiredHeight(Tall)[Panel(Lines)];
 }
 
+TSharedRef<SWidget> SDroneUi::Craft(double Wide, double Tall) const
+{
+	const FDroneUiTheme& T = Colors();
+	const TArray<FDroneUiModel::FPair> Sheet = Model->Sheet();
+	double Label = 0;
+	for (const FDroneUiModel::FPair& One : Sheet)
+	{
+		Label = FMath::Max(Label, 1.05 * Measure(One.Name, BodyText, false));
+	}
+	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
+	const double Side = FMath::Min(Wide / DroneUiPad::Width, 1.2);
+	Lines->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, PanelPadY)[SNew(SDroneUiPicture, FVector2D(DroneUiPad::Width, DroneUiPad::Height), Side, [&T, Meters = Model->Drone().Width](FDroneUiMesh& Mesh) { DroneUiPad::Craft(Mesh, T, Meters); })];
+	for (const FDroneUiModel::FPair& One : Sheet)
+	{
+		Lines->AddSlot().AutoHeight().Padding(0, 4)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(Label)[Text(One.Name, BodyText, T.Ink)]]
+			+ SHorizontalBox::Slot().AutoWidth()[Text(One.Detail, BodyText, T.Ink, true, Wide - Label - PanelGap)]
+		];
+	}
+	return SNew(SBox).MinDesiredHeight(Tall)[Panel(Lines)];
+}
+
 TSharedRef<SWidget> SDroneUi::Help()
 {
 	const FDroneUiTheme& T = Colors();
@@ -441,8 +465,8 @@ void SDroneUi::Rebuild()
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
-	// Commandes : ce que lit le jeu, dessiné à côté des lignes.
-	const bool bBeside = Model->Screen() == EDroneUiScreen::Controls && Model->Controls().Device();
+	// Ton drone : son dessin et sa fiche. Commandes : ce que lit le jeu.
+	const bool bCraft = Model->Screen() == EDroneUiScreen::Hangar, bBeside = bCraft || (Model->Screen() == EDroneUiScreen::Controls && Model->Controls().Device());
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
 	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Options[EDroneUiOption::Colors] == 1, bBeside ? MenuRight + PanelGap / Unit : 0 }, bSameScreen && !Settings.bReducedMotion);
 
@@ -470,7 +494,7 @@ void SDroneUi::Rebuild()
 	if (bBeside)
 	{
 		const double Left = Margin + Wide + PanelGap;
-		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[Pilot(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight)];
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[bCraft ? Craft(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight) : Pilot(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight)];
 	}
 	else if (Model->Screen() == EDroneUiScreen::Home)
 	{

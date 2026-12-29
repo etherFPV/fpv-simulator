@@ -52,7 +52,7 @@ FString FlightFolder(const TCHAR* Name)
 	return DRONE_TEST_VALUE("DroneDossier=", Own) && !Own.IsEmpty() ? Own / Name : FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DroneSim") / Name);
 }
 
-/** Chaque drone garde ses propres réglages Betaflight. */
+/** Chaque drone garde ses propres réglages Betaflight. L'atelier écrit dans le dossier d'un montage : même règle que `open_workshop`. */
 FString BetaflightFolder(const FString& Drone)
 {
 	const FString Name = Drone.StartsWith(BasePrefix) ? Drone.Mid(FCString::Strlen(BasePrefix)) : Drone;
@@ -288,6 +288,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 			One.EarthProblem = EarthProblem(Catalog, One.Id, Vehicle);
 			One.Mass = Vehicle.mass_kg;
 			One.Cells = (int32)Vehicle.cells;
+			One.Width = Vehicle.diameter_m;
 		}
 		else if (One.Kind == TEXT("world") && !ReadWorld(Catalog, One.Id, One.World, One.Problem))
 		{
@@ -394,7 +395,7 @@ TUniquePtr<FDroneSimWorkshop> UDroneSimSubsystem::OpenWorkshop(FString& OutError
 		OutError = DroneSim::Said(Session ? TEXT("refus.occupe") : TEXT("refus.dossier"), DroneSim::IsEnglish());
 		return nullptr;
 	}
-	return FDroneSimWorkshop::Open(Folder, DroneSim::GameFile(DroneSim::EGameFile::Headless), BetaflightProgram(), OutError);
+	return FDroneSimWorkshop::Open(Folder, DroneSim::GameFile(DroneSim::EGameFile::Headless), BetaflightProgram(), BetaflightFolder(DroneSim::DefaultDrone), OutError);
 }
 
 void UDroneSimSubsystem::CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop)
@@ -416,6 +417,14 @@ void UDroneSimSubsystem::CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop)
 			Shop.Reset();
 			*New = ReadLibrary(Player);
 		});
+}
+
+int32 UDroneSimSubsystem::ReadPrepared(const FString& Drone, const FString& World) const
+{
+	// Les menus comptent sur cet ordre, sans voir l'interface C.
+	static_assert(DS_PREPARED_NEVER == 0 && DS_PREPARED_READY == 1 && DS_PREPARED_CHANGED == 2 && DS_PREPARED_DAMAGED == 3 && DS_PREPARED_UNKNOWN == 4);
+	uint32 Out = 0;
+	return Catalog && DroneSim::Api()->drone_prepared(Catalog, TCHAR_TO_UTF8(*Drone), World.IsEmpty() ? nullptr : TCHAR_TO_UTF8(*World), TCHAR_TO_UTF8(*BetaflightFolder(Drone)), &Out) == DS_OK ? (int32)Out : INDEX_NONE;
 }
 
 FString UDroneSimSubsystem::GetPlayerFolder() const

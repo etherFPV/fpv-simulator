@@ -15,4 +15,4 @@ But : choisir le mode de manches d'une manette, et voir ce que lit le jeu. Betaf
 - [x] **3. Menus** : ligne « Mode » sous « Étalonnage », manette seulement. Essai `DroneUi.Commandes`, vu échouer.
 - [x] **4. Dessin** : manette avec manches qui bougent, noms des voies, boutons d'armement et d'Angle ; pour une radio, six voies en barres. Vérifié en image, de jour, de nuit, à 100 et 150 %.
 - [x] **5. Leçons** : les deux manches montrés pendant une leçon suivent le mode choisi (`DsRadioState.stick_mode`). Essai `DroneSim.Lecon.Manches`.
-- [ ] **6. Contrôles** : `verifier.sh complet`, essais Unreal, relecture indépendante, GitHub, fusion.
+- [x] **6. Contrôles** : `verifier.sh complet`, essais Unreal, relecture indépendante, GitHub, fusion.

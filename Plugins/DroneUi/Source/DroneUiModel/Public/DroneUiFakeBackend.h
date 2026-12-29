@@ -57,6 +57,16 @@ public:
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const override;
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
+	virtual EDroneUiPrepared Prepared(const FString& Drone, const FString& World) const override
+	{
+		PreparedAsked = Drone + TEXT("|") + World;
+		++PreparedReads;
+		return FakePrepared;
+	}
+	EDroneUiPrepared FakePrepared = EDroneUiPrepared::Ready;
+	/** Dernière question, et leur nombre. */
+	mutable FString PreparedAsked;
+	mutable int32 PreparedReads = 0;
 	/** DroneUiFakeWorkshop.cpp */
 	virtual void KeepWorkshop(bool bKeep) override;
 	virtual FDroneUiWorkshop Workshop() override { return bWorkshopKept ? FakeWorkshop : FDroneUiWorkshop(); }

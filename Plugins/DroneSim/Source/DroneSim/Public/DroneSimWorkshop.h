@@ -57,7 +57,7 @@ public:
 	};
 
 	/** Nul en cas d'échec, expliqué dans OutError. */
-	static TUniquePtr<FDroneSimWorkshop> Open(const FString& Player, const FString& Headless, const FString& Betaflight, FString& OutError);
+	static TUniquePtr<FDroneSimWorkshop> Open(const FString& Player, const FString& Headless, const FString& Betaflight, const FString& ModelTuning, FString& OutError);
 	~FDroneSimWorkshop();
 	FDroneSimWorkshop(const FDroneSimWorkshop&) = delete;
 	FDroneSimWorkshop& operator=(const FDroneSimWorkshop&) = delete;

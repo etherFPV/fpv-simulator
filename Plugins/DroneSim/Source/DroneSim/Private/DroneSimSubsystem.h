@@ -66,6 +66,7 @@ public:
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
 	virtual FString DuelMap() const override;
 	virtual FString GetSettingsFolder() const override;
+	virtual int32 ReadPrepared(const FString& Drone, const FString& World) const override;
 	virtual FString GetPlayerFolder() const override;
 	virtual const FString& GetLeftover() const override { return Leftover; }
 	virtual bool ReopenContents() override;

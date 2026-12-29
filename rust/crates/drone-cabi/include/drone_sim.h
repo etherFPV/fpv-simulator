@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 37
+#define DS_API_VERSION 38
 
 #define DS_OK 0
 
@@ -1049,6 +1049,28 @@
  Remet les seuls réglages sans lesquels le drone ne vole pas juste.
  */
 #define DS_TUNER_REPAIR 3
+
+/*
+ `drone_prepared` : aucun réglage Betaflight pour ce drone.
+ */
+#define DS_PREPARED_NEVER 0
+
+#define DS_PREPARED_READY 1
+
+/*
+ Montage du joueur : des pièces ont changé depuis la dernière lecture par `open_tuner`.
+ */
+#define DS_PREPARED_CHANGED 2
+
+/*
+ Fichier abîmé ou d'une autre version de Betaflight : `start` le refusera.
+ */
+#define DS_PREPARED_DAMAGED 3
+
+/*
+ Montage du joueur : rien ne dit avec quelles pièces ces réglages ont été faits.
+ */
+#define DS_PREPARED_UNKNOWN 4
 
 /*
  Dernière demande refusée : le fichier du pilote n'a pas changé.
@@ -3198,10 +3220,13 @@ typedef struct DsApi {
    joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
    du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
    choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+   `settings` : `workdir` du 5 pouces livré. Une copie gardée reçoit une fois les réglages que
+   le pilote y a faits, dans `settings`, un tiret, puis l'identifiant du nouveau drone.
    */
   int32_t (*open_workshop)(const char *data,
                            const char *headless,
                            const char *betaflight,
+                           const char *settings,
                            struct DsWorkshop **out,
                            char *error,
                            uintptr_t error_len);
@@ -3252,6 +3277,15 @@ typedef struct DsApi {
    au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
    */
   int32_t (*get_duel)(struct DsSession *s, double delay_s, struct DsDuel *out);
+  /*
+   Met dans `out` `DS_PREPARED_*`. Mêmes `drone`, `world` et `workdir` que `open_tuner`. Lit
+   le disque, sans lancer Betaflight.
+   */
+  int32_t (*drone_prepared)(const struct DsCatalog *c,
+                            const char *drone,
+                            const char *world,
+                            const char *workdir,
+                            uint32_t *out);
 } DsApi;
 
 #ifdef __cplusplus
