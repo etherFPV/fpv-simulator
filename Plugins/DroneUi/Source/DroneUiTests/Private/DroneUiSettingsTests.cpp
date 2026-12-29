@@ -491,26 +491,6 @@ bool FDroneUiRiskTest::RunTest(const FString&)
 		TestEqual(TEXT("manche"), Asked.IsSet(), bLong);
 	}
 
-	// Aide de Betaflight Configurator : ouverte même si Betaflight travaille ; chaque ligne a son explication, dans les deux langues.
-	{
-		FPilot Q([](FDroneUiFakeBackend& F) { F.FakeTuner.bBusy = true; });
-		Q.Open(EDroneUiScreen::Betaflight);
-		TestTrue(TEXT("sur la première ligne, rien à changer"), !Q.M().Help().ContainsByPredicate([](const FDroneUiModel::FPair& One) { return One.Detail == TEXT("changer"); }));
-		Q.Play({ Down, Down, Down, Down, Down, Down, Accept });
-		TestTrue(TEXT("aide ouverte"), Q.M().Screen() == EDroneUiScreen::Configurator && Q.M().Subtitle().Contains(TEXT("127.0.0.1:5761")) && Q.M().Subtitle().Contains(TEXT("sans pause")));
-		const FDroneUiTexts French = DroneUiLoadTexts(TEXT("fr")), English = DroneUiLoadTexts(TEXT("en"));
-		TSet<FString> Seen;
-		for (int32 i = 0; i < Q.M().Rows().Num(); ++i, Q.Play({ Down }))
-		{
-			const FString Key = FString::Printf(TEXT("configurator.%d"), i);
-			TestTrue(Key, French.Table.Contains(Key) && English.Table.Contains(Key) && English.Table.Contains(Key + TEXT(".detail")) && Q.M().Subtitle() == French.Get(Key + TEXT(".detail")));
-			Seen.Add(Q.M().Subtitle());
-		}
-		TestEqual(TEXT("neuf explications"), Seen.Num(), 9);
-		Q.Play({ Back });
-		TestTrue(TEXT("retour"), Q.M().Screen() == EDroneUiScreen::Betaflight);
-	}
-
 	// Betaflight non isolé : dit à l'ouverture, puis à chaque travail.
 	for (const bool bOpen : { false, true })
 	{

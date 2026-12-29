@@ -226,14 +226,24 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeTuner.Min = 1000;
 		F.FakeTuner.Max = 1998;
 	};
-	for (int32 i = 0; i < 9; ++i)
+	for (int32 i = 0; i < DroneUiBenchRows; ++i)
 	{
-		Screen(*FString::Printf(TEXT("configurator-%d"), i), 3, { Down, Down, Down, Down, Down, Down, Accept });
+		Screen(*FString::Printf(TEXT("etabli-%d"), i), 3, { Down, Down, Down, Down, Down, Down, Accept });
 		for (int32 k = 0; k < i; ++k)
 		{
 			Out.Last().Path.Add(Down);
 		}
 	}
+	Screen(TEXT("etabli-connecte"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Down, Down, Down }, [](FDroneUiFakeBackend& F) { F.FakeBench = { .bReady = true, .App = EDroneUiApp::Connected, .Motors = { 100, 100, 100, 100 }, .Saves = 1, .When = FDateTime(2026, 12, 29, 14, 5, 9), .bInstalled = true }; });
+	Screen(TEXT("etabli-quitter"), 3, { Down, Down, Down, Down, Down, Down, Accept, Back }, [](FDroneUiFakeBackend& F) { F.FakeBench.App = EDroneUiApp::Connected; });
+	Screen(TEXT("etabli-ouvert"), 3, { Down, Down, Down, Down, Down, Down, Accept, Accept });
+	const auto Lost = [](FDroneUiFakeBackend& F) { F.FakeBench = { .bFailed = true, .bShut = true, .bOpenNetwork = true }; };
+	Screen(TEXT("etabli-absent"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Up }, Lost);
+	Screen(TEXT("etabli-copie"), 3, { Down, Down, Down, Down, Down, Down, Accept, Accept }, Lost);
+	Screen(TEXT("etabli-echec"), 3, { Down, Down, Down, Down, Down, Down, Accept }, Lost);
+	Screen(TEXT("etabli-port"), 3, { Down, Down, Down, Down, Down, Down, Accept, Down, Down, Down }, Lost);
+	Screen(TEXT("etabli-gardee"), 3, { Down, Down, Down, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeBench.Saves = 1; F.FakeBench.Last = EDroneUiSaved::Kept; });
+	Screen(TEXT("etabli-reparer"), 3, { Down, Down, Down, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.FakeBench.bRepair = true; });
 	for (int32 i = 0; i < 7; ++i)
 	{
 		Screen(*FString::Printf(TEXT("betaflight-%d"), i), 3, {});
@@ -636,12 +646,12 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
+		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("etabli-0"), TEXT("etabli-connecte"), TEXT("etabli-absent"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
 		}
-		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details") || Case.Name == TEXT("commandes") || Case.Name == TEXT("commandes-manette"))
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("etabli-connecte") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details") || Case.Name == TEXT("commandes") || Case.Name == TEXT("commandes-manette"))
 		{
 			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
 		}
@@ -827,7 +837,7 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	App.ProcessMouseButtonUpEvent(Hold);
 	TestTrue(TEXT("clic tenu : réglages d'origine"), Fake->TunerAsked == EDroneUiTunerAction::Reset);
 	Mouse(At(6), EKeys::LeftMouseButton, false);
-	TestTrue(TEXT("clic : aide"), Model->Screen() == EDroneUiScreen::Configurator);
+	TestTrue(TEXT("clic : établi"), Model->Screen() == EDroneUiScreen::Bench);
 	Open({ Back, Back, Back, Up, Up, Up, Up, Accept, Accept });
 	TestTrue(TEXT("revenu avant le vol"), Model->Screen() == EDroneUiScreen::PreFlight);
 

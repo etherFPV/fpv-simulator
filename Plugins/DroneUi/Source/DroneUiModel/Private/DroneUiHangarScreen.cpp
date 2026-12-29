@@ -156,7 +156,8 @@ void FDroneUiModel::HangarAccept()
 			Notify(*Lost);
 			break;
 		}
-		Go(EDroneUiScreen::Betaflight);
+		// Rien à brancher : cet écran dit pourquoi, et répare.
+		Go(LastBetaflight == EDroneUiBetaflight::Missing || LastBetaflight == EDroneUiBetaflight::BadSetting || Prepared == EDroneUiPrepared::Damaged ? EDroneUiScreen::Betaflight : EDroneUiScreen::Bench);
 		break;
 	default:
 		Go(EDroneUiScreen::Controls);

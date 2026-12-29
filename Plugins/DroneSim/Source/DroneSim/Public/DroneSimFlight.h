@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DroneLessons.h"
 #include "DronePilotOptions.h"
+#include "DroneSimBench.h"
 #include "DroneSimTuner.h"
 #include "DroneSimWorkshop.h"
 
@@ -178,6 +179,9 @@ public:
 
 	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
+
+	/** Établi de ce drone : mêmes règles que `OpenTuner`, et jamais les deux ensemble. `Device` : appareil du pilote. */
+	virtual TUniquePtr<FDroneSimBench> OpenBench(const FString& Drone, const FString& World, const FString& Device, FString& OutError) = 0;
 
 	/** Les réglages Betaflight d'un drone : mêmes valeurs que `DS_PREPARED_*`, ou INDEX_NONE si ce drone ne se lit pas. `World` : vide pour la Terre. Lit le disque. */
 	virtual int32 ReadPrepared(const FString& Drone, const FString& World) const = 0;

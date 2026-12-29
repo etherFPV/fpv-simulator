@@ -860,7 +860,14 @@ void FDroneUiModel::Open(EDroneUiScreen Screen)
 		Backend->KeepControls(bKeep, ChosenDevice);
 	}
 	Release();
-	KeepTuner(IsDeep() && Screen != EDroneUiScreen::Problems);
+	// Le même Betaflight : rendu par l'un avant d'être pris par l'autre.
+	const bool bPlug = Screen == EDroneUiScreen::Bench;
+	if (!bPlug)
+	{
+		KeepBench(false);
+	}
+	KeepTuner(IsDeep() && Screen != EDroneUiScreen::Problems && !bPlug);
+	KeepBench(bPlug);
 	KeepShop(IsShop());
 	if (Screen == EDroneUiScreen::Pause || Screen == EDroneUiScreen::Settings)
 	{
@@ -937,8 +944,8 @@ void FDroneUiModel::Click(int32 Row)
 
 void FDroneUiModel::PadStick(const FVector2D& Stick, double Now)
 {
-	// L'écran Commandes montre les manches : les bouger ne doit rien y changer.
-	if (Current == EDroneUiScreen::Controls)
+	// L'écran Commandes et l'établi montrent les manches : les bouger ne doit rien y changer.
+	if (Current == EDroneUiScreen::Controls || Current == EDroneUiScreen::Bench)
 	{
 		return;
 	}
@@ -968,7 +975,7 @@ void FDroneUiModel::Tick(double Now)
 		// Le refus de voler ne vaut plus.
 		Changes += bBefore && !Page->IsChanging();
 	}
-	if (const TOptional<FVector2D> Stick = Current == EDroneUiScreen::Controls ? TOptional<FVector2D>() : Backend->Stick())
+	if (const TOptional<FVector2D> Stick = Current == EDroneUiScreen::Controls || Current == EDroneUiScreen::Bench ? TOptional<FVector2D>() : Backend->Stick())
 	{
 		Steer(Radio, *Stick, Now, EDroneUiInput::Radio);
 	}
@@ -1099,6 +1106,10 @@ FString FDroneUiModel::Banner() const
 	{
 		// Aucun état de l'atelier ne cache cette mention, pas même « vérifié ».
 		return Texts.Get(TEXT("atelier.non_cale")) + (Demo.IsEmpty() ? FString() : TEXT(" · ") + Demo);
+	}
+	if (Current == EDroneUiScreen::Bench)
+	{
+		return Texts.Get(TEXT("etabli.mention")) + (Demo.IsEmpty() ? FString() : TEXT(" · ") + Demo);
 	}
 	return bUnsaved ? Texts.Get(TEXT("reglages.perdus")) : Demo;
 }

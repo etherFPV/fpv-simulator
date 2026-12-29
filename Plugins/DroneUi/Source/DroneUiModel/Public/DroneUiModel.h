@@ -7,13 +7,16 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Hangar, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Configurator, Workshop, Details };
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Hangar, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Bench, Workshop, Details };
 constexpr int32 DroneUiScreens = 21;
 /** Écran « Ton drone » : le choisir, voler, ou le préparer. */
 enum class EDroneUiHangar : uint8 { Drone, Fly, Hardware, Betaflight, Controls };
 constexpr int32 DroneUiHangarRows = 5;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
+/** Établi : le logiciel, les réglages rapides, l'état, puis l'aide. */
+enum class EDroneUiBenchRow : uint8 { App, Quick, Usb, Link, Save, Motors, First, Works, Absent };
+constexpr int32 DroneUiBenchRows = 9;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
 constexpr int32 DroneUiMoreScreens = 6;
 /** Lignes de la pause. Les quatre premières toujours ; les autres selon le vol, voir `PauseRows`. Tuning ne fait rien : il dit où régler Betaflight. Preset : seulement si le vol garde des réglages qui ne suivent plus le préréglage de son monde. */
@@ -145,7 +148,7 @@ private:
 	/** Revient à l'image d'avant l'essai. */
 	void EndTrial();
 	/** Betaflight et Problèmes : DroneUiTuningScreens.cpp. */
-	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || (Current >= EDroneUiScreen::Rates && Current <= EDroneUiScreen::Configurator); }
+	bool IsDeep() const { return Current == EDroneUiScreen::Betaflight || (Current >= EDroneUiScreen::Rates && Current <= EDroneUiScreen::Bench); }
 	int32 DeepCount() const;
 	TArray<FString> DeepOptions(int32 Row) const;
 	int32 DeepRank(int32 Row) const;
@@ -170,6 +173,13 @@ private:
 	bool IsDraft() const { return Tuner.bHasTuning && !(Wanted == Tuner.Now); }
 	void KeepTuner(bool bKeep);
 	void SyncTuner();
+	/** Établi : DroneUiBenchScreen.cpp. */
+	void KeepBench(bool bKeep);
+	void SyncBench();
+	FString BenchValue(int32 Row) const;
+	FString BenchSubtitle() const;
+	void BenchAccept();
+	void BenchBack();
 	void TickHold(double Now);
 	/** Manche d'une radio ou d'une manette, qui valide aussi ou relâche un geste tenu. */
 	void Steer(FDroneUiStick& Stick, const FVector2D& At, double Now, EDroneUiInput From);
@@ -339,6 +349,8 @@ private:
 	FDroneUiTuner Tuner;
 	FDroneUiTuning Wanted, BeforeWanted;
 	int32 Axis = 0, BeforeAxis = 0;
+	bool bBench = false;
+	FDroneUiBench Plugged;
 	/** Atelier lu, et montage affiché : il part dès que l'atelier est libre. */
 	bool bShop = false, bShopAsk = false, bShopOpened = false;
 	FDroneUiWorkshop Shop;

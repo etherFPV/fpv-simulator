@@ -243,6 +243,12 @@ public:
 	virtual void ApplyTuning(const FDroneUiTuning& Wanted) = 0;
 	/** `Value` : numéro de la version à reprendre. */
 	virtual void TunerDo(EDroneUiTunerAction Action, int32 Value = 0) = 0;
+	/** Vrai : poser ce drone sur l'établi. Faux : débrancher. Jamais avec `KeepTuner` : les deux tiennent le même Betaflight. */
+	virtual void KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device) = 0;
+	/** À chaque image. */
+	virtual FDroneUiBench Bench() = 0;
+	/** Ouvre le logiciel officiel, à côté du jeu. */
+	virtual bool OpenApp() = 0;
 	/** `From` avec ce type de rates et son préréglage : 0 doux, 1 normal, 2 vif. */
 	virtual FDroneUiTuning TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const = 0;
 	/** Vitesse demandée manche à fond, °/s, limite comprise. `Axis` : roulis, tangage, lacet. */

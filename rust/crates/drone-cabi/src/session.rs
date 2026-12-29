@@ -797,7 +797,7 @@ impl DsSession {
         let start = Start {
             weather: weather.clone(),
             game,
-            configurator: true,
+            configurator: self.bench,
             bench: self.bench,
         };
         let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;

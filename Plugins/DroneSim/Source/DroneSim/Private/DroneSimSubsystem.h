@@ -71,6 +71,7 @@ public:
 	virtual const FString& GetLeftover() const override { return Leftover; }
 	virtual bool ReopenContents() override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) override;
+	virtual TUniquePtr<FDroneSimBench> OpenBench(const FString& Drone, const FString& World, const FString& Device, FString& OutError) override;
 	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) override;
 	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop) override;
 	virtual int32 TakeContents() override;
@@ -339,8 +340,13 @@ private:
 	TUniquePtr<FDroneLessonReader> LessonReader = MakeUnique<FDroneLessonReader>();
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
 	TSharedFuture<void> Closing;
-	/** Réglages Betaflight qui s'ouvrent : ce fil lit le catalogue. */
+	/** Réglages Betaflight ou établi qui s'ouvrent : ces fils lisent le catalogue. */
 	TSharedFuture<DsTuner*> Tuning;
+	TSharedFuture<DsSession*> Benching;
+	/** Prépare le catalogue pour l'un des deux ; faux si un vol ou un catalogue absent l'interdit. */
+	bool ReadyToTune(FString& OutError);
+	/** Leur fin s'ajoute à `Closing`. */
+	TFunction<void(const TSharedFuture<void>&)> AfterTuning();
 	/** Plus longue attente entre deux images pendant le chargement. */
 	double LastAdvance = 0;
 	double LongestFreeze = 0;

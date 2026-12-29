@@ -8,6 +8,7 @@
 #include "DroneNight.h"
 #include "DronePawn.h"
 #include "DroneRaceOsd.h"
+#include "DroneSimBench.h"
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
@@ -413,6 +414,22 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Tuner.Reset();
 	const double Took = FPlatformTime::Seconds() - Asked;
 	TestTrue(FString::Printf(TEXT("réglages ouverts et quittés sans attendre : %.2f s"), Took), bBusy && Took < 0.3);
+	// L'établi, de même : quitté pendant son ouverture, puis essayé jusqu'à son refus. Drone absent : dit, sans plantage.
+	TUniquePtr<FDroneSimBench> Bench = Sim->OpenBench(TEXT("absent"), {}, {}, Error);
+	TestTrue(TEXT("établi en cours"), Bench && !Bench->Read().bReady && !Bench->Read().bFailed);
+	Bench.Reset();
+	Bench = Sim->OpenBench(TEXT("absent"), {}, {}, Error);
+	Bench->GetOpening().Wait();
+	TestTrue(TEXT("drone absent : établi refusé"), Bench->Read().bFailed && !Bench->Read().bReady);
+	Bench.Reset();
+	// Le logiciel officiel : celui qu'on désigne, ou rien.
+	const FString Kept = FPlatformMisc::GetEnvironmentVariable(TEXT("DRONE_BETAFLIGHT_APP"));
+	const FString Here = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
+	FPlatformMisc::SetEnvironmentVar(TEXT("DRONE_BETAFLIGHT_APP"), *Here);
+	TestEqual(TEXT("logiciel désigné"), FDroneSimBench::FindApp(), Here);
+	FPlatformMisc::SetEnvironmentVar(TEXT("DRONE_BETAFLIGHT_APP"), *(Here + TEXT(".absent")));
+	TestTrue(TEXT("logiciel désigné mais absent"), FDroneSimBench::FindApp().IsEmpty());
+	FPlatformMisc::SetEnvironmentVar(TEXT("DRONE_BETAFLIGHT_APP"), *Kept);
 	TestEqual(TEXT("plus de drone"), Sim->GetVehicle().diameter_m, 0.0);
 	Sim->StartFlight(DroneSim::DefaultDrone);
 	TestTrue(TEXT("autre drone"), Sim->GetVehicle().diameter_m > 2 * Small);

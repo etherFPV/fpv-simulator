@@ -21,7 +21,7 @@ enum class EDroneUiTunerAction : uint8 { Read, Reset, Restore, Repair };
 struct FDroneUiTuningVersion
 {
 	int32 Number = 0;
-	/** 0 inconnue, 1 hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine. */
+	/** 0 inconnue, 1 hors du jeu, 2 réglage, 3 réparation, 4 reprise, 5 origine, 6 copie, 7 logiciel Betaflight. */
 	int32 Reason = 0;
 	/** Secondes Unix, 0 si inconnue. */
 	int64 Unix = 0;
@@ -48,4 +48,32 @@ struct FDroneUiTuner
 	bool bOpenNetwork = false;
 
 	bool operator==(const FDroneUiTuner&) const = default;
+};
+
+/** Mêmes valeurs que `DS_APP_*` et `DS_SAVED_*`. */
+enum class EDroneUiApp : uint8 { Unknown, Free, Connected };
+enum class EDroneUiSaved : uint8 { Unchanged, Kept, Restored };
+
+/** Établi du drone choisi, à un instant : USB branché, batterie débranchée. */
+struct FDroneUiBench
+{
+	bool bFailed = false;
+	/** Betaflight répond : faux au départ, et le temps d'un redémarrage. */
+	bool bReady = false;
+	EDroneUiApp App = EDroneUiApp::Unknown;
+	/** Demandés par Betaflight, en %. */
+	int32 Motors[4] = {};
+	/** Sauvegardes reçues, puis la dernière et son heure ici. */
+	int32 Saves = 0;
+	EDroneUiSaved Last = EDroneUiSaved::Unchanged;
+	FDateTime When;
+	/** Un réglage nécessaire au vol manque. */
+	bool bRepair = false;
+	/** Port du logiciel déjà pris. */
+	bool bShut = false;
+	bool bOpenNetwork = false;
+	/** Le logiciel officiel est sur cette machine. */
+	bool bInstalled = false;
+
+	bool operator==(const FDroneUiBench&) const = default;
 };

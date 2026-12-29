@@ -6,10 +6,18 @@ using namespace DroneUiTune;
 
 void FDroneUiFakeBackend::KeepTuner(bool bKeep, const FString& Drone, const FString& World)
 {
+	check(!bKeep || BenchDrone.IsEmpty());
 	bTunerKept = bKeep;
 	FakeTuner.Done = 0;
 	TunedDrone = bKeep ? Drone : FString();
 	TunedWorld = bKeep ? World : FString();
+}
+
+void FDroneUiFakeBackend::KeepBench(bool bKeep, const FString& Drone, const FString& World, const FString& Device)
+{
+	// Le même Betaflight : l'un doit être rendu avant l'autre.
+	check(!bKeep || !bTunerKept);
+	BenchDrone = bKeep ? Drone + TEXT("|") + World : FString();
 }
 
 FDroneUiTuning FDroneUiFakeBackend::TuningPreset(int32 Type, int32 Preset, const FDroneUiTuning& From) const
