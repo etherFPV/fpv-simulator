@@ -20,9 +20,9 @@
 static TAutoConsoleVariable<bool> CVarNight(TEXT("DroneSim.Nuit"), true, TEXT("La nuit, allume les portiques et le départ. Lu au début du vol."));
 
 /** Lueur d'un portique sur ce qui l'entoure, supposée : au sol, deux fois la lune environ. */
-static constexpr float GateLumens = 60, GateReachCm = 1000;
-/** Lampe posée dans la carte, supposée : selon sa surface, d'un portique à sept. */
-static constexpr float LumensPerM2 = 600, MostLumens = 400, LampReachCm = 1500;
+static constexpr float GateLumens = 60, GateReachCm = 700;
+/** Lampe posée dans la carte, supposée : selon sa surface, d'un portique à sept. Portées tenues courtes : elles font presque tout le coût de la nuit. */
+static constexpr float LumensPerM2 = 600, MostLumens = 400, LampReachCm = 1000;
 static const FLinearColor Orange(1, 0.45f, 0.15f);
 
 ADroneNight::ADroneNight()

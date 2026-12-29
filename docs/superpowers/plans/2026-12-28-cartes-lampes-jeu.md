@@ -26,7 +26,7 @@ Suite de l'étape 3 de `2026-12-28-cartes-arene-duel.md`. Le générateur pose d
 - [x] Essai `DroneSim.Lampes` : à 40 m/s, aucune place ne change de plus que le fondu d'une image à la suivante ; à l'arrêt, les 8 plus proches à pleine force ; aucune lumière de carte le jour ; maison livrée inchangée.
 - [x] Cartes d'essai `maps/tests/lampes.json` (64 lampes dehors) et `maps/tests/grande-maison.json` (plus de 8 plafonniers).
 - [x] Images : maisons avant et après, nuit avec 64 lampes.
-- [ ] Coût, machine calme : nuit avec 64 lampes contre clair, même trajet, trois paires, différence des médianes de carte graphique. 1,0 ms au plus, lune comprise.
+- [ ] Coût, machine calme : nuit avec 64 lampes contre clair, même trajet, trois paires, différence des médianes de carte graphique. 1,0 ms au plus, lune comprise. Première mesure le 29/12 : +1,25 ms, trop ; la lune ne coûte rien, tout vient des huit lumières. Portées raccourcies (décision 97), à remesurer.
 - [ ] Ensuite : 8 lampes au plus dans l'arène, identiques après un demi-tour ; nuit pour la carte de plein air.
 
 ## Vu le 29/12/2026
