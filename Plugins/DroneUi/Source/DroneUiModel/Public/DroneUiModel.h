@@ -351,8 +351,6 @@ private:
 	FDroneUiTuning Wanted, BeforeWanted;
 	int32 Axis = 0, BeforeAxis = 0;
 	bool bBench = false;
-	/** Dernier logiciel ouvert d'ici : le site officiel. */
-	bool bOnSite = false;
 	FDroneUiBench Plugged;
 	/** Atelier lu, et montage affiché : il part dès que l'atelier est libre. */
 	bool bShop = false, bShopAsk = false, bShopOpened = false;

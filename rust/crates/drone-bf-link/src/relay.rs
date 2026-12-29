@@ -31,8 +31,8 @@ const FORGET: Duration = Duration::from_millis(100);
 const OPENINGS: [&[u8; 3]; 2] = [b"$M<", b"$X<"];
 /// Début du site officiel ; `web` vérifie ensuite que c'est bien lui.
 const WEB_OPENING: &[u8; 3] = b"GET";
-/// Un navigateur envoie sa demande et le premier MSP aussitôt.
-const WEB_PATIENCE: Duration = Duration::from_secs(2);
+/// Demande du navigateur et premier MSP, page encore en chargement [supposé].
+const WEB_PATIENCE: Duration = Duration::from_secs(5);
 
 struct Control {
     stop: AtomicBool,
@@ -101,11 +101,11 @@ fn serve(listener: &TcpListener, network: &Network, control: &Control) {
             continue;
         }
         // Parti pendant l'attente : ne pas déranger Betaflight pour lui.
-        let Some(client) = accept(listener).filter(|c| !has_left(c)) else {
+        let Some(mut client) = accept(listener).filter(|c| !has_left(c)) else {
             continue;
         };
         // Rien n'atteint Betaflight avant ; il a pu redémarrer pendant l'attente.
-        let Some(mut speech) = opening(listener, &client, control) else {
+        let Some(mut speech) = opening(listener, &mut client, control) else {
             continue;
         };
         if !listening(control.ready.load(Relaxed), CONFIGURATOR_PORT) {
@@ -139,7 +139,7 @@ enum Speech {
 }
 
 /// Attend le début du client. `None` : à couper.
-fn opening(listener: &TcpListener, client: &TcpStream, control: &Control) -> Option<Speech> {
+fn opening(listener: &TcpListener, client: &mut TcpStream, control: &Control) -> Option<Speech> {
     let known = |seen: &[u8]| {
         let msp = OPENINGS.iter().any(|o| o.starts_with(seen));
         msp || WEB_OPENING.starts_with(seen)
@@ -210,7 +210,7 @@ fn greet(
 /// `None` dès qu'ils ne sont plus un début connu.
 fn first_bytes(
     listener: &TcpListener,
-    client: &TcpStream,
+    client: &mut TcpStream,
     control: &Control,
     known: impl Fn(&[u8]) -> bool,
 ) -> Option<[u8; 3]> {
@@ -221,8 +221,12 @@ fn first_bytes(
             (listener.as_raw_fd(), libc::POLLIN),
         ];
         let [asked, other] = wait(all, TICK);
-        if other {
-            drop(accept(listener));
+        if let Some(newer) = other.then(|| accept(listener)).flatten()
+            && !asked
+        {
+            // Un client muet ne garde pas la place : le suivant la prend.
+            *client = newer;
+            continue;
         }
         if !asked {
             continue;
@@ -275,7 +279,9 @@ fn carry(
             if let Speech::Web(frames, _) = speech {
                 let (mut to_inside, mut back) = (vec![], vec![]);
                 let goes_on = frames.take(&bytes[..n], &mut to_inside, &mut back);
-                inside.write_all(&to_inside)?;
+                if inside.write_all(&to_inside).is_err() {
+                    return client.write_all(&goodbye());
+                }
                 client.write_all(&back)?;
                 if !goes_on {
                     return Ok(());

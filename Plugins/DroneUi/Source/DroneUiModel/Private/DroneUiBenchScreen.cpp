@@ -38,6 +38,8 @@ FString FDroneUiModel::BenchSubtitle() const
 {
 	const EDroneUiBenchRow Row = (EDroneUiBenchRow)Selected();
 	const TCHAR* Key = Row == EDroneUiBenchRow::App && !Plugged.bInstalled ? TEXT("etabli.installer.detail")
+		: Row == EDroneUiBenchRow::Web && Plugged.bShut					   ? TEXT("etabli.occupe.detail")
+		: Row == EDroneUiBenchRow::Web && Plugged.bOpenNetwork			   ? TEXT("etabli.site.ferme")
 		: Row == EDroneUiBenchRow::Usb && Plugged.bFailed				   ? FailureKey()
 		: Row == EDroneUiBenchRow::Link && Plugged.bShut				   ? TEXT("etabli.occupe.detail")
 		: Row == EDroneUiBenchRow::Link && Plugged.bOpenNetwork			   ? TEXT("betaflight.reseau")
@@ -62,12 +64,17 @@ void FDroneUiModel::BenchAccept()
 	}
 	else if (Row == EDroneUiBenchRow::Web)
 	{
+		if (!bConnected && (Plugged.bShut || Plugged.bOpenNetwork))
+		{
+			// Sans le relais du jeu, personne ne parle WebSocket sur ce port.
+			Notify({ Plugged.bShut ? TEXT("etabli.occupe.detail") : TEXT("etabli.site.ferme"), {} });
+			return;
+		}
 		const bool bOpened = !bConnected && Backend->OpenSite(OfficialSite);
 		if (!bConnected && !bOpened)
 		{
 			Backend->Copy(OfficialSite);
 		}
-		bOnSite |= bOpened;
 		Notify({ bConnected ? TEXT("etabli.deja") : bOpened ? TEXT("etabli.site") : TEXT("etabli.site.refuse"), {} });
 	}
 	else if (Row == EDroneUiBenchRow::App)
@@ -80,7 +87,6 @@ void FDroneUiModel::BenchAccept()
 		{
 			Backend->Copy(OfficialAddress);
 		}
-		bOnSite &= bConnected || !Plugged.bInstalled;
 		Notify({ bConnected ? TEXT("etabli.deja") : !Plugged.bInstalled ? TEXT("etabli.copie") : Backend->OpenApp() ? TEXT("etabli.ouvert") : TEXT("etabli.refuse"), {} });
 	}
 }
@@ -110,7 +116,7 @@ void FDroneUiModel::KeepBench(bool bKeep)
 	}
 	bBench = bKeep;
 	Plugged = {};
-	bLeaveDraft = bOnSite = false;
+	bLeaveDraft = false;
 	const FDroneUiWorld* World = OtherWorld();
 	Backend->KeepBench(bKeep, World ? World->Drone : Pilot.Choice.Drone, Pilot.Choice.World, Pilot.Device);
 }
@@ -138,11 +144,7 @@ void FDroneUiModel::SyncBench()
 	}
 	else if (Now.News > Before.News)
 	{
-		// Après un redémarrage, le bouton du site cherche un appareil USB : seule l'adresse du jeu le reconnecte.
-		const TCHAR* const Key = Now.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise")
-			: Now.Last == EDroneUiSaved::Kept						 ? (bOnSite ? TEXT("etabli.gardee.site") : TEXT("etabli.gardee"))
-																	 : (bOnSite ? TEXT("etabli.identique.site") : TEXT("etabli.identique"));
-		Notify({ Key, {} });
+		Notify({ Now.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise") : Now.Last == EDroneUiSaved::Kept ? TEXT("etabli.gardee") : TEXT("etabli.identique"), {} });
 	}
 	else if (Now.bSwitch && !Before.bSwitch)
 	{

@@ -89,11 +89,17 @@ bool FDroneUiBenchTest::RunTest(const FString&)
 		TestTrue(Key, Says(Key) && Value(EDroneUiBenchRow::Save) == TEXT("Aucune reçue"));
 	}
 	Fake->bAppOpens = true;
-	Press(EDroneUiBenchRow::Web);
-	++Real.News;
-	Real.Last = EDroneUiSaved::Kept;
+	Fake->Site.Empty();
+	Real.bOpenNetwork = true;
 	M.Tick(Now += 0.1);
-	TestTrue(TEXT("par le site : où se reconnecter"), Says(TEXT("etabli.gardee.site")));
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("sans relais : le site reste fermé, et c'est dit"), Fake->Site.IsEmpty() && Says(TEXT("etabli.site.ferme")));
+	Real.bOpenNetwork = false;
+	Real.bShut = true;
+	M.Tick(Now += 0.1);
+	Press(EDroneUiBenchRow::Web);
+	TestTrue(TEXT("port pris : pareil"), Fake->Site.IsEmpty() && Says(TEXT("etabli.occupe.detail")));
+	Real.bShut = false;
 	Real.When = FDateTime(2026, 12, 29, 14, 5, 9);
 	Real.bSwitch = true;
 	M.Tick(Now += 0.1);

@@ -556,6 +556,8 @@ fn only_the_official_site_reaches_betaflight() {
     let mut answer = [0; 64];
     let read = other.read(&mut answer);
     assert!(!matches!(read, Ok(1..)), "{read:?}");
+    // Un client muet ne garde pas la place.
+    let _silent = web(&[]);
     let mut site = web(&[&from_page("https://app.betaflight.com"), version]);
     let mut seen = vec![];
     let end = Instant::now() + Duration::from_secs(5);
