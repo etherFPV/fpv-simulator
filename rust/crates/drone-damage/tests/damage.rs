@@ -646,3 +646,122 @@ fn a_vertical_shock_tilts_a_cracked_arm() {
         );
     }
 }
+
+/// Panne imposée, pour un essai ou une leçon : même effet qu'une pièce cassée par un choc.
+#[test]
+fn a_part_broken_on_purpose_acts_like_a_broken_one() {
+    let p = params();
+    let mut worn = p.clone();
+    let mut d = Damage::new(&p, Level::Realistic, 1);
+    assert_eq!(d.set_part(&p, Part::Motor, 2, 1.0), None);
+    assert_eq!(d.set_part(&p, Part::Arm, 1, 1.0), None);
+    d.apply(&p, &mut worn);
+    assert!(d.faults().rotors[2].seized && !d.faults().rotors[0].seized);
+    assert_eq!((d.thrust_left(1), d.thrust_left(0)), (0.0, 1.0));
+    // La batterie part : le centre de gravité se déplace, une seule fois.
+    let shift = d.set_part(&p, Part::Strap, 0, 1.0);
+    assert!(shift.is_some_and(|s| s.length() > 1e-3));
+    assert_eq!(d.set_part(&p, Part::Strap, 0, 1.0), None);
+    d.apply(&p, &mut worn);
+    assert!(d.faults().rotors.iter().all(|r| r.cut));
+    assert!(worn.body.mass_kg < p.body.mass_kg - 0.2);
+    // Une pale se règle par `set_blade` ; dégâts désactivés, rien ne change.
+    assert_eq!(d.set_part(&p, Part::Blade, 0, 1.0), None);
+    assert_eq!(d.blades(0), [0.0; 3]);
+    let mut off = Damage::new(&p, Level::Off, 1);
+    off.set_part(&p, Part::Frame, 0, 1.0);
+    assert_eq!(off.part(Part::Frame, 0), 0.0);
+}
+
+/// Non structurel : le drone, diminué, peut repartir tel quel.
+#[test]
+fn a_worn_drone_may_leave_as_it_is() {
+    let p = params();
+    let mut d = realistic(&p);
+    assert_eq!(d.verdict(), Verdict::Fit);
+    d.set_blade(0, 1, 0.4);
+    d.set_blade(2, 0, 1.0);
+    for (part, level) in [
+        (Part::Motor, 0.6),
+        (Part::Arm, 0.9),
+        (Part::Frame, 0.5),
+        (Part::Cells, 0.7),
+        (Part::Strap, 0.8),
+    ] {
+        d.set_part(&p, part, 1, level);
+    }
+    assert_eq!(d.verdict(), Verdict::Fit);
+}
+
+/// Hélice sans aucune pale, batterie éjectée : cela se répare sur le terrain.
+#[test]
+fn a_bare_propeller_or_a_lost_battery_needs_a_field_repair() {
+    let p = params();
+    let mut d = realistic(&p);
+    (0..3).for_each(|blade| d.set_blade(3, blade, 1.0));
+    assert_eq!(d.verdict(), Verdict::Field);
+    let mut d = realistic(&p);
+    d.set_part(&p, Part::Strap, 0, 1.0);
+    assert_eq!(d.verdict(), Verdict::Field);
+    // Réglage simplifié : une hélice « perdue » pousse encore, on peut repartir.
+    let mut d = Damage::new(&p, Level::Simplified, 1);
+    (0..3).for_each(|blade| d.set_blade(3, blade, 1.0));
+    assert_eq!(d.verdict(), Verdict::Fit);
+}
+
+/// Structurel : bras rompu, moteur bloqué, châssis cassé, batterie détruite.
+#[test]
+fn a_broken_structure_grounds_the_drone() {
+    let p = params();
+    for part in [Part::Arm, Part::Motor, Part::Frame, Part::Cells] {
+        let mut d = realistic(&p);
+        d.set_part(&p, part, 2, 0.99);
+        assert_eq!(d.verdict(), Verdict::Fit, "{part:?}");
+        d.set_part(&p, part, 2, 1.0);
+        assert_eq!(d.verdict(), Verdict::Grounded, "{part:?}");
+        // Changer les hélices n'y fait rien.
+        d.mend(&p);
+        assert_eq!(d.verdict(), Verdict::Grounded, "{part:?}");
+    }
+}
+
+/// Réparation de terrain : hélices changées, batterie remise ; le reste demeure.
+#[test]
+fn a_field_repair_changes_the_propellers_and_puts_the_battery_back() {
+    let p = params();
+    let mut worn = p.clone();
+    let mut d = realistic(&p);
+    (0..3).for_each(|blade| d.set_blade(3, blade, 1.0));
+    d.set_blade(1, 2, 0.3);
+    d.set_part(&p, Part::Arm, 0, 0.5);
+    d.set_part(&p, Part::Motor, 1, 0.4);
+    d.set_part(&p, Part::Cells, 0, 0.6);
+    d.set_part(&p, Part::Strap, 0, 1.0);
+    d.apply(&p, &mut worn);
+    assert!(worn.body.mass_kg < p.body.mass_kg && d.faults().rotors[0].cut);
+    d.mend(&p);
+    d.apply(&p, &mut worn);
+    assert_eq!(d.verdict(), Verdict::Fit);
+    assert!((0..4).all(|r| d.blades(r) == [0.0; 3]));
+    assert_eq!(d.part(Part::Strap, 0), 0.0);
+    assert_eq!(worn.body.mass_kg, p.body.mass_kg);
+    assert!(!d.faults().rotors[0].cut && d.thrust_left(3) == 1.0);
+    // Ce qui ne se change pas sur le terrain.
+    assert_eq!(d.part(Part::Arm, 0), 0.5);
+    assert_eq!(d.part(Part::Motor, 1), 0.4);
+    assert_eq!(d.part(Part::Cells, 0), 0.6);
+    assert!(worn.rotors[1].motor.i0_a > p.rotors[1].motor.i0_a);
+    assert!(worn.battery.r0_ohm > p.battery.r0_ohm);
+}
+
+/// Une batterie détruite ne se remet pas : la sangle neuve n'y change rien.
+#[test]
+fn a_destroyed_battery_is_not_put_back() {
+    let p = params();
+    let mut d = realistic(&p);
+    d.set_part(&p, Part::Cells, 0, 1.0);
+    d.set_part(&p, Part::Strap, 0, 1.0);
+    d.mend(&p);
+    assert_eq!(d.part(Part::Strap, 0), 1.0);
+    assert_eq!(d.verdict(), Verdict::Grounded);
+}

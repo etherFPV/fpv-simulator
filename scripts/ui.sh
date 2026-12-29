@@ -4,13 +4,14 @@
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
 #         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
-#         scripts/ui.sh betaflight vrai Betaflight : un réglage choisi, appliqué et relu par les menus
+#         scripts/ui.sh betaflight vrai Betaflight : port de Configurator en vol, réglage choisi, appliqué, relu, refusé, sans image figée
 #         scripts/ui.sh extensions vraies archives : une abîmée refusée, installer, version plus ancienne, version de secours, retirer sans perdre un record
 #         scripts/ui.sh demo       ouvre les menus dans une fenêtre ; -DroneUiJour, -DroneUiLangue=en, -DroneUiTexte=1.5
 set -euo pipefail
 RACINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UE_ROOT="${UE_ROOT:-$HOME/UnrealEngine/5.9}"
 J="$RACINE/travail/ui"
+source "$RACINE/scripts/jeu.sh"
 lancer() {
   # NSS et NSPR : voir scripts/editor.sh.
   mkdir -p "$RACINE/.nix"
@@ -29,16 +30,17 @@ NIVEAU=/Engine/Maps/Entry
 case "${1:-}" in fenetre|betaflight|extensions) NIVEAU="$NIVEAU?game=/Script/DroneSim.DroneGameMode" ;; esac
 # essais PREFIXE "NOMS" [options] : un échec, un essai absent ou plus de 3 minutes font échouer.
 essais() {
-  local sortie="$J/$1.txt" nom
+  local sortie="$J/$1.txt" nom code=0
   mkdir -p "$J" "$RACINE/travail/captures-ui"
-  LIMITE=(timeout -k 10 180)
-  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:3}" >"$sortie" 2>&1 || true
+  LIMITE=(timeout -k 10 "${DELAI:-180}")
+  lancer -unattended -stdout -FullStdOutLogOutput "-ExecCmds=Automation RunTests $1;Quit" "${@:3}" >"$sortie" 2>&1 || code=$?
   grep -ahoE 'DRONEUI.*|Test Completed.*|LogAutomationController: Error.*' "$sortie" || true
+  controler_sortie "$code" "$sortie" "${DELAI:-180}" || exit 1
   for nom in $2; do
     grep -aq "Result={Success}.*{$nom}" "$sortie" || { echo "ÉCHEC : essai $nom, voir $sortie" >&2; exit 1; }
   done
   # La dernière ligne prouve que la série est allée au bout.
-  grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
+  ! grep -aq 'Result={Fail' "$sortie" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
   essai|captures|fenetre|betaflight|extensions)
@@ -48,7 +50,7 @@ case "${1:-}" in
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Ambiance Appareils Assistant Brouillon Catalogue Commandes Course Decor EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
+  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDuree AtelierEffet AtelierEtiquettes AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille Duel EnVol Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"
@@ -69,7 +71,9 @@ case "${1:-}" in
     ;;
   betaflight)
     mkdir -p "$RACINE/travail/captures"
-    essais DroneUiJeu.Betaflight Betaflight -RenderOffscreen -windowed -ResX=1920 -ResY=1080
+    # Dossier à part : cet essai change des réglages, que les vols suivants de cette copie reprendraient.
+    rm -rf "$J/jeu"
+    essais DroneUiJeu.Betaflight Betaflight "-DroneDossier=$J/jeu" -RenderOffscreen -windowed -ResX=1920 -ResY=1080
     ! pgrep -f "$RACINE/external/betaflight/obj" >/dev/null || { echo "ÉCHEC : Betaflight tourne encore" >&2; exit 1; }
     ;;
   extensions)

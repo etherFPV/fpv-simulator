@@ -1,3 +1,4 @@
+use crate::layout::{BRICK, CONCRETE, LAMP, NET, STEEL, WALL};
 use crate::shape::Opening;
 use crate::{Code, MapError, check};
 use schemars::JsonSchema;
@@ -408,6 +409,25 @@ pub struct ForestParams {
     /// Troncs couchés en travers du couloir, un au plus entre deux passages. Sans effet en vol
     /// libre.
     pub fallen_trunks: u32,
+    /// Ce qui est solide au-dessus de `clear_trunk_m`.
+    #[serde(skip_serializing_if = "SolidBranches::is_none")]
+    pub solid_branches: SolidBranches,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SolidBranches {
+    /// Rien : l'arbre du jeu est une image, que le drone traverse.
+    #[default]
+    None,
+    /// La suite du tronc, jusqu'à 5 cm de diamètre. Branches et feuilles se traversent.
+    Trunk,
+}
+
+impl SolidBranches {
+    fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 impl Default for ForestParams {
@@ -418,6 +438,7 @@ impl Default for ForestParams {
             trunk_radius_m: 0.35,
             clear_trunk_m: 7.0,
             fallen_trunks: 2,
+            solid_branches: SolidBranches::None,
         }
     }
 }
@@ -443,6 +464,41 @@ pub struct Override {
     pub size_m: Option<[f64; 3]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opening: Option<Opening>,
+    /// Matière de la pièce qui remplace ou s'ajoute.
+    #[serde(default, skip_serializing_if = "PieceMaterial::is_plaster")]
+    pub material: PieceMaterial,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum PieceMaterial {
+    /// Mur enduit.
+    #[default]
+    Plaster,
+    Concrete,
+    Brick,
+    Steel,
+    /// Filet tendu : il arrête le drone, pas la lumière.
+    Net,
+    /// Lampe, qui éclaire dessous. 64 au plus par carte, plafonniers des maisons non compris.
+    Lamp,
+}
+
+impl PieceMaterial {
+    fn is_plaster(&self) -> bool {
+        *self == Self::Plaster
+    }
+
+    pub(crate) fn rank(self) -> u32 {
+        match self {
+            Self::Plaster => WALL,
+            Self::Concrete => CONCRETE,
+            Self::Brick => BRICK,
+            Self::Steel => STEEL,
+            Self::Net => NET,
+            Self::Lamp => LAMP,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

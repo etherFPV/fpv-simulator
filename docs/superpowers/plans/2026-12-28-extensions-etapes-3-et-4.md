@@ -36,7 +36,7 @@ Légende : [Vérifié] dans le code au départ ; [Mesuré] ; [Supposé] ; **[Uti
 | Clés publiques données à la compilation, liste **vide** par défaut | Un jeu compilé depuis le dépôt public refuse tout contenu signé, comme le veut la conception | — |
 | Identifiants `etherfpv.*` réservés aux extensions signées | Un inconnu ne peut pas se faire passer pour nous | — |
 | Le joueur pose l'archive dans un dossier, le menu la propose | Le jeu empaqueté n'a pas de fenêtre de choix de fichier ; marche à la manette | Ajouter une fenêtre plus tard |
-| Communauté, première version : **météos, modes et mondes**, en `.toml` | Une carte contient des fichiers binaires. Un drone contient des réglages Betaflight, et la liste autorisée exigée par la conception n'existe pas encore | Ouvrir les drones avec cette liste |
+| Communauté, première version : **météos et mondes**, en `.toml` ; les modes sont refusés à l'installation tant qu'aucun menu ne les propose (28/12) | Une carte contient des fichiers binaires. Un drone contient des réglages Betaflight, et la liste autorisée exigée par la conception n'existe pas encore | Ouvrir les drones avec cette liste |
 | `[requires] game` ajouté au manifeste, version minimale du jeu | Impossible à ajouter après coup aux jeux déjà installés : ils diraient « champ inconnu » au lieu de « mets le jeu à jour » | Un champ inutile |
 
 La conception impose « une seule carte par extension » à cause des conteneurs Unreal. Sans eux, la raison tombe : plusieurs cartes sont permises.

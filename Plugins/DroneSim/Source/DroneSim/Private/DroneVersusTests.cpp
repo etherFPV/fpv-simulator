@@ -39,7 +39,7 @@ bool FDroneSimVersusTest::RunTest(const FString&)
 	TestEqual(TEXT("fin de course avant son arrivée"), DroneSim::SeatLine(Race, 0, false), FString(TEXT("3  Toi  pas arrivé")));
 
 	TestEqual(TEXT("en anglais"), DroneSim::SeatLine(Race, 0, true), FString(TEXT("3  You  not finished")));
-	// Chaque nouvelle et chaque refus se dit dans les deux langues, sans texte commun.
+	// Chaque nouvelle se dit dans les deux langues, sans texte commun.
 	DsEvent News = {};
 	News.seat = 2;
 	for (uint64 What = DS_RACE_SIGNAL; What <= DS_RACE_OVER_NEWS; ++What)
@@ -51,14 +51,21 @@ bool FDroneSimVersusTest::RunTest(const FString&)
 	News.object = DS_RACE_OUT;
 	News.data[0] = DS_OUT_CRASHED;
 	TestEqual(TEXT("choc"), DroneSim::RaceNews(News, false), FString(TEXT("Ordinateur 2 : abandon après un choc")));
-	for (int32 Code = DS_ERROR_RACE_WIND; Code <= DS_ERROR_RACE_PROGRAM; ++Code)
-	{
-		const FString Fr = DroneSim::RaceRefusal(Code, false), En = DroneSim::RaceRefusal(Code, true);
-		TestTrue(FString::Printf(TEXT("refus %d"), Code), !Fr.IsEmpty() && !En.IsEmpty() && Fr != En);
-	}
-	TestTrue(TEXT("autre erreur : son propre texte"), DroneSim::RaceRefusal(DS_ERROR_FAILED, true).IsEmpty());
 
 	TestTrue(TEXT("transparent à moins de 3 m seulement"), DroneSim::RivalOpacity(299) < 0.5f && DroneSim::RivalOpacity(301) == 1.f);
+	FBox Box(ForceInit);
+	for (const DroneSim::FRivalPart& Part : DroneSim::RivalParts(35))
+	{
+		TestTrue(TEXT("jamais hors du diamètre"), FMath::Max(Part.From.Size2D(), Part.To.Size2D()) <= 17.5 + 1e-6);
+		Box += Part.From;
+		Box += Part.To;
+	}
+	TestTrue(TEXT("aussi grand que le vrai, et épais vu de côté"), Box.GetSize().X > 28 && Box.GetSize().Y > 28 && Box.GetSize().Z > 3);
+	for (const bool bGamepad : { false, true })
+	{
+		const FString Fr = DroneSim::NextStep(bGamepad, false), En = DroneSim::NextStep(bGamepad, true);
+		TestTrue(TEXT("fin : le bon bouton, revanche et quitter"), Fr.Contains(bGamepad ? TEXT("Options") : TEXT("Échap")) && Fr.Contains(TEXT("Revanche")) && Fr.Contains(TEXT("Quitter")) && En.Contains(TEXT("Rematch")) && En.Contains(TEXT("Leave")));
+	}
 	const ADroneRivals* Rivals = GetDefault<ADroneRivals>();
 	const UPrimitiveComponent* Lines = Cast<UPrimitiveComponent>(Rivals->GetRootComponent());
 	TestTrue(TEXT("ni choc, ni ombre"), Lines && Lines->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Lines->CastShadow);

@@ -6,8 +6,8 @@ use drone_core::{Environment, contact_points};
 use drone_course::Course;
 use drone_params::DroneParams;
 use drone_rules::{
-    Body, ChaseSetup, Events, Game, GameError, GameEvent, GameView, Lesson, Mode, Pilot, Reasons,
-    Request, Return, Spot, Tick, Zone,
+    Body, ChaseSetup, Events, Game, GameError, GameEvent, GameView, Kind, Lesson, Mode, Pilot,
+    Reasons, Request, Return, Spot, Tick, Zone,
 };
 use glam::DVec3;
 use std::sync::Arc;
@@ -85,6 +85,11 @@ impl GameSetup {
             chase: None,
         }
     }
+
+    /// L'épreuve continue sans le joueur quand il est ramené au départ.
+    pub(crate) fn has_rivals(&self) -> bool {
+        matches!(&self.play, Play::Mode(m) if m.kind == Kind::Versus)
+    }
 }
 
 pub(crate) fn calm() -> Option<Scenario> {
@@ -125,6 +130,7 @@ pub(crate) fn tick<'a>(sim: &Sim, done: &TickOutput, pilot: &'a Pilot) -> Tick<'
         attitude: s.attitude,
         sticks: sticks.map(|c| std::array::from_fn(|k| (f64::from(c[k]) - 1500.0) / 500.0)),
         impulse: done.impulse,
+        fragile: sim.damage().is_on(),
         pilot,
     }
 }
@@ -256,13 +262,28 @@ pub(crate) fn apply(sim: &mut Sim, referee: Option<&mut Referee>, c: SimCommand,
         let Some(r) = referee else {
             return sim.apply(c);
         };
-        if sim.upright() {
+        // En vol libre, comme le pilote qui ramasse son drone : à côté s'il le faut, et jamais de
+        // retour au départ sans demande. Dans une épreuve, un déplacement changerait le tour.
+        let free = r.game.is_free_flight();
+        let done = if free { sim.turn_over() } else { sim.upright() };
+        if done {
             r.game.uprighted(sim.state().position, out);
+        } else if free {
+            out.push(GameEvent::NoRoom { home: false });
         } else {
             sim.reset();
             r.respawned(sim, Return::Asked, out);
             // Après le retour, qui efface les messages d'avant.
-            out.push(GameEvent::NoRoom);
+            out.push(GameEvent::NoRoom { home: true });
+        }
+        return;
+    }
+    if c == SimCommand::TurnOver {
+        // Refusé : rien ne bouge, et `Session` l'a dit. Jamais de retour au départ ici.
+        if sim.turn_over()
+            && let Some(r) = referee
+        {
+            r.game.uprighted(sim.state().position, out);
         }
         return;
     }
@@ -370,6 +391,7 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&path);
         let mut journal = None;
         let mut sim = Sim::new(config);
+        sim.follow_rivals(game.as_ref());
         let referee = |g| Referee::new(Arc::new(g), &sim, 0).unwrap();
         let mut referee = game.map(referee);
         let (mut told, mut times) = (vec![], vec![]);
@@ -493,6 +515,10 @@ pub(crate) mod tests {
 
     /// Petit drone sur le dos, désarmé, à 1 m du départ ; suivi comme dans la boucle de vol.
     fn overturned(name: &str, world: World) -> (Told, Sim) {
+        overturned_in(name, world, setup())
+    }
+
+    fn overturned_in(name: &str, world: World, setup: GameSetup) -> (Told, Sim) {
         let text = include_str!(
             "../../../../extensions/etherfpv.base/data/drones/whoop-65-1s/physics.toml"
         );
@@ -520,7 +546,7 @@ pub(crate) mod tests {
         state.battery.soc = 0.5;
         sim.set_state(state);
 
-        let mut referee = Referee::new(Arc::new(setup()), &sim, 0).unwrap();
+        let mut referee = Referee::new(Arc::new(setup), &sim, 0).unwrap();
         let path = std::env::temp_dir().join(format!("{name}-{}.dsvol", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let header = Header::new(sim.config(), [0; 32]);
@@ -590,8 +616,26 @@ pub(crate) mod tests {
     fn under_a_low_shelf_it_goes_home_and_the_pilot_knows_why() {
         let (told, sim) = overturned("etagere", under(0.07));
         let events: Vec<_> = told.iter().map(|t| t.1).collect();
-        assert_eq!(events, [GameEvent::Respawn, GameEvent::NoRoom]);
+        assert_eq!(
+            events,
+            [GameEvent::Respawn, GameEvent::NoRoom { home: true }]
+        );
         assert!(sim.state().position.length() < 0.1);
+    }
+
+    /// En vol libre, jamais de retour au départ sans demande : le pilote apprend qu'il n'y a pas
+    /// la place, une seule fois, et le drone reste où il est tombé.
+    #[test]
+    fn in_free_flight_under_a_low_shelf_it_stays_and_the_pilot_knows_why() {
+        let free = include_str!("../../../../extensions/etherfpv.base/data/modes/vol-libre.toml");
+        let mut game = setup();
+        game.play = Play::Mode(Arc::new(Mode::from_toml(free, "etherfpv.base").unwrap()));
+        let (told, sim) = overturned_in("etagere-libre", under(0.07), game);
+        let events: Vec<_> = told.iter().map(|t| t.1).collect();
+        assert_eq!(events, [GameEvent::NoRoom { home: false }]);
+        let s = sim.state();
+        assert!(s.position.distance(DVec3::X) < 0.1, "{}", s.position);
+        assert!((s.attitude * DVec3::Z).z < 0.0, "{}", s.attitude);
     }
 
     #[test]
@@ -613,6 +657,44 @@ pub(crate) mod tests {
         assert!(laps.iter().any(|l| l.unranked == Reasons::WEATHER));
         assert!(laps.iter().any(|l| l.unranked == Reasons::default()));
         assert_eq!(replay(&bytes), told);
+    }
+
+    /// Course contre l'ordinateur : tombé au 2e tour puis ramené au départ, le joueur retrouve le
+    /// vent de son adversaire au même instant. Seul en vol, les rafales repartent de zéro.
+    #[test]
+    fn a_racer_sent_back_keeps_the_wind_of_its_rivals() {
+        let versus =
+            include_str!("../../../../extensions/etherfpv.base/data/modes/course-ordinateur.toml");
+        let versus = Mode::from_toml(versus, "etherfpv.base").unwrap();
+        let mut race = setup();
+        race.play = Play::Mode(Arc::new(versus));
+        assert!(race.has_rivals() && !setup().has_rivals());
+        for (name, game, shared) in [("vent-course", race, true), ("vent-seul", setup(), false)] {
+            let fly = |name: &str, resets: &[u32]| {
+                let game = Some(game.clone());
+                fly_with(name, game, resets, &[], Some(500), 0)
+            };
+            // L'adversaire a la même boucle, sans chute. Au pas 0, un départ désarmé, que la météo exige.
+            let rival = fly(&format!("{name}-adversaire"), &[0]);
+            let (told, end, bytes) = fly(name, &[0, 11_000]);
+            let laps = told
+                .iter()
+                .filter(|(k, e)| *k < 11_000 && matches!(e, GameEvent::Lap { .. }));
+            assert!(laps.count() >= 1, "{told:?}");
+            assert!(
+                told.iter()
+                    .any(|(k, e)| *k >= 11_000 && *e == GameEvent::Respawn)
+            );
+            let time = |bytes: &[u8]| {
+                let mut replay = Replay::new(bytes, World::flat(0.0), [0; 32]).unwrap();
+                replay.run_to_end().unwrap();
+                (replay.sim().weather_steps(), replay.sim().checkpoint())
+            };
+            let (mine, replayed) = time(&bytes);
+            assert!(replayed == end, "rejeu");
+            assert_eq!(mine == time(&rival.2).0, shared, "{name} : {mine}");
+            assert!(mine > 5_000 && (shared || mine < 11_000), "{mine}");
+        }
     }
 
     #[test]

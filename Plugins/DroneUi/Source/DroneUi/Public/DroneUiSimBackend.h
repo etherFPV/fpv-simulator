@@ -7,6 +7,7 @@
 class APlayerController;
 class FDroneSimControls;
 class FDroneSimTuner;
+class FDroneSimWorkshop;
 class SWidget;
 
 /** Le vrai simulateur, vu par les menus. */
@@ -21,7 +22,7 @@ public:
 	void ShareInput(const TSharedRef<SWidget>& Ui);
 
 	/** Seulement les menus qui marchent. */
-	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
+	virtual TArray<EDroneUiEntry> Entries() const override { return { EDroneUiEntry::Fly, EDroneUiEntry::Lessons, EDroneUiEntry::Workshop, EDroneUiEntry::Settings, EDroneUiEntry::Problems, EDroneUiEntry::Extensions, EDroneUiEntry::Quit }; }
 	virtual bool IsDemo() const override { return false; }
 	virtual EDroneUiDevice Device() const override { return EDroneUiDevice::AtFlight; }
 	virtual bool IsCalibrated() const override { return true; }
@@ -35,11 +36,17 @@ public:
 	virtual bool HasTimeTrial() const override { return bTimeTrial; }
 	virtual bool HasVersus() const override { return bVersus; }
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
+	virtual bool HasDuel() const override { return bDuel; }
+	virtual FString DuelMap() const override { return Arena; }
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const override;
 	virtual void StartFlight(const FDroneUiPrefs& Prefs, const FString& Look) override;
 	virtual void EndFlight() override;
 	virtual void SetPaused(bool bInPaused) override;
 	virtual void Respawn() override { Sim.Respawn(); }
+	virtual bool CanTurnOver() const override { return Sim.CanTurnDroneOver(); }
+	virtual bool CanMend() const override { return Sim.CanRepairOnSite(); }
+	virtual void TurnOver() override { Sim.TurnDroneOver(); }
+	virtual void Mend() override { Sim.RepairOnSite(); }
 	virtual bool AreWorldSettingsKept() const override { return Sim.AreWorldSettingsKept(); }
 	virtual void ResetWorldSettings() override { Sim.ResetWorldSettings(); }
 	virtual TOptional<FDroneUiFlightEvent> Poll() override;
@@ -65,6 +72,11 @@ public:
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const override;
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	virtual void Copy(const FString& Text) override;
+	/** DroneUiSimWorkshop.cpp */
+	virtual void KeepWorkshop(bool bKeep) override;
+	virtual FDroneUiWorkshop Workshop() override;
+	virtual void TryParts(const FDroneUiDraft& Wanted) override;
+	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
 	virtual FDroneUiWindow Window() const override;
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override;
 	virtual void SetWindow(const FDroneUiWindow& Wanted) override;
@@ -87,8 +99,13 @@ private:
 	TUniquePtr<FDroneSimControls> Reader;
 	FString ReaderError;
 	TUniquePtr<FDroneSimTuner> Bench;
+	/** Nul et `bBusy` : à ouvrir. */
+	TUniquePtr<FDroneSimWorkshop> Shop;
+	FDroneUiWorkshop ShopSeen;
+	int32 ContentsRead = 0;
 	bool bBetaflight = false;
-	bool bTimeTrial = false, bVersus = false;
+	bool bTimeTrial = false, bVersus = false, bDuel = false;
+	FString Arena;
 	EOwner Owner = EOwner::Menu;
 	/** Décor posé, Betaflight démarre : la scène se dessine déjà sous le menu, sinon le vol s'ouvre sur un ciel noir. */
 	bool bStarting = false;

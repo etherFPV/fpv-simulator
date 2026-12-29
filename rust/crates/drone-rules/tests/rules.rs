@@ -366,6 +366,31 @@ fn no_help_where_the_clock_is_not_the_lap_alone() {
     }
 }
 
+/// Posé sur le dos et armé, il l'apprend une fois par chute ; en vol sur le dos, jamais.
+#[test]
+fn a_pilot_on_his_back_is_told_what_to_do_once() {
+    let mut f = small();
+    f.fly(east(0.0, 5.0, 5.0));
+    f.attitude = DQuat::from_rotation_x(PI);
+    f.stay(2_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 0, "rien ne touche");
+    f.impulse = 0.005;
+    f.stay(499, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 0);
+    f.stay(3_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 1);
+    f.attitude = DQuat::IDENTITY;
+    f.stay(1_000, DVec3::X);
+    f.attitude = DQuat::from_rotation_x(PI);
+    f.stay(1_000, DVec3::X);
+    assert_eq!(f.count(GameEvent::OnBack), 2, "une autre chute");
+    // Un gros drone n'est jamais remis à l'endroit : ne rien promettre.
+    let mut big = Flying::new(two());
+    (big.attitude, big.impulse) = (f.attitude, 0.005);
+    big.stay(3_000, DVec3::X);
+    assert_eq!(big.count(GameEvent::OnBack), 0);
+}
+
 #[test]
 fn a_big_drone_on_its_back_goes_home() {
     let mut f = Flying::new(two());
@@ -439,6 +464,39 @@ fn leaving_the_map_warns_then_cancels() {
     f.fly([dvec3(5.0, 0.0, 50.0)]);
     lap(&mut f);
     assert_eq!(f.laps().len(), 0);
+}
+
+/// Dégâts actifs, vol libre : après un choc, le drone reste où il est tombé, abîmé. Recommencer
+/// devient le choix du pilote. En course, et hors de la carte, rien ne change.
+#[test]
+fn with_damage_a_crashed_drone_stays_where_it_fell() {
+    let at = DVec3::X;
+    let crashed = |kind: Kind, fragile: bool| {
+        let gates = vec![
+            gate("a", DVec3::X * 10.0, 0.0),
+            gate("b", DVec3::X * 20.0, 0.0),
+        ];
+        let mut f = Flying::new(game(kind, course(gates), Some(ZONE)));
+        f.fragile = fragile;
+        f.fly([at]);
+        f.impulse = 1.1;
+        f.fly([at, at, at]);
+        f.impulse = 0.0;
+        lower(&mut f, at);
+        f.fly(std::iter::repeat_n(at, 2_000));
+        f.requests
+    };
+    assert_eq!(crashed(Kind::Free, true), 0);
+    assert_eq!(crashed(Kind::Free, false), 1);
+    assert_eq!(crashed(Kind::Race, true), 1);
+    // Tombé hors de la carte : il ne s'arrêtera jamais, le retour reste dû.
+    let fall = |from: u32| (from..from + 200).map(|k| dvec3(0.0, -101.0, -f64::from(k)));
+    let mut f = Flying::new(game(Kind::Free, course(vec![]), Some(ZONE)));
+    f.fragile = true;
+    f.fly(fall(0));
+    (f.pilot.armed, f.pilot.switch_up) = (false, false);
+    f.fly(fall(200));
+    assert_eq!(f.requests, 1);
 }
 
 /// Hors du sol, un drone désarmé tombe sans fin : il n'est jamais immobile.

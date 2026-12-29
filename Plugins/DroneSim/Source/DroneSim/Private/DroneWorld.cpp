@@ -8,6 +8,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DroneMap.h"
+#include "DroneSimTexts.h"
 #include "DroneWeather.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DirectionalLight.h"
@@ -62,7 +63,7 @@ bool DroneSim::ReadWorld(const DsCatalog& Catalog, const FString& Id, FDroneWorl
 	DsSession* Reader = nullptr;
 	if (Api->create(nullptr, &Reader) != DS_OK)
 	{
-		OutWhy = TEXT("Le simulateur n'a pas pu s'ouvrir");
+		OutWhy = Said(TEXT("refus.ouverture"), IsEnglish());
 		return false;
 	}
 	DsWorld Read = {};
@@ -81,16 +82,17 @@ bool DroneSim::ReadWorld(const DsCatalog& Catalog, const FString& Id, FDroneWorl
 	return bRead;
 }
 
-FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone)
+FString DroneSim::EarthProblem(const DsCatalog& Catalog, const FString& Drone, DsVehicle& Out)
 {
+	Out = {};
 	const DsApi* Api = DroneSim::Api();
 	DsSession* Reader = nullptr;
 	if (Api->create(nullptr, &Reader) != DS_OK)
 	{
-		return TEXT("Le simulateur n'a pas pu s'ouvrir");
+		return Said(TEXT("refus.ouverture"), IsEnglish());
 	}
 	char Why[512] = {};
-	if (Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) != DS_OK)
+	if (Api->choose_vehicle(Reader, 0, &Catalog, TCHAR_TO_UTF8(*Drone)) != DS_OK || Api->get_vehicle(Reader, 0, &Out) != DS_OK)
 	{
 		Api->last_error(Reader, Why, sizeof(Why));
 	}

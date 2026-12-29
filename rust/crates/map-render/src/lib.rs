@@ -257,10 +257,19 @@ impl<'a> Scene<'a> {
         for y in 0..size[1] {
             for x in 0..size[0] {
                 let (from, toward) = camera.ray(x as f64 + 0.5, y as f64 + 0.5);
-                if let Some(hit) = self.space.ray(from, toward, 5_000.0) {
-                    let cut = camera.cut_z.is_some() && !hit.outside;
-                    let color = if cut { CUT } else { self.shade(&hit) };
-                    image.put(x as i64, y as i64, color);
+                // Dans un solide, un regard de côté en voit la face de dedans. Vers le haut ou le bas, un
+                // plafond ou le sol collé au mur la cacherait. Quatre côtés : près d'un croisement,
+                // l'autre mur peut en cacher un.
+                let sides = [(0.6, 0.8), (-0.8, 0.6), (-0.6, -0.8), (0.8, -0.6)];
+                let inner = |(x, y)| {
+                    let hit = self.space.ray(from, DVec3::new(x, y, 0.0), 5_000.0);
+                    hit.is_some_and(|h| !h.outside)
+                };
+                let cut = camera.cut_z.is_some() && sides.into_iter().any(inner);
+                if cut {
+                    image.put(x as i64, y as i64, CUT);
+                } else if let Some(hit) = self.space.sight(from, toward, 5_000.0, None) {
+                    image.put(x as i64, y as i64, self.shade(&hit));
                 }
             }
         }
@@ -340,7 +349,7 @@ impl<'a> Scene<'a> {
     fn hidden(&self, camera: &Camera, p: DVec3, at: [f64; 2]) -> bool {
         let (from, toward) = camera.ray(at[0], at[1]);
         let far = (p - from).dot(toward) - 0.02;
-        far > 0.0 && self.space.ray(from, toward, far).is_some()
+        far > 0.0 && self.space.sight(from, toward, far, None).is_some()
     }
 
     fn legend(&self, image: &mut Image, camera: &Camera, view: &View, [slow, fast]: [f64; 2]) {

@@ -78,11 +78,11 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		}
 		else if (Key == TEXT("mode"))
 		{
-			if (Value != TEXT("time_trial") && Value != TEXT("free") && Value != TEXT("versus"))
+			if (Value != TEXT("time_trial") && Value != TEXT("free") && Value != TEXT("versus") && Value != TEXT("duel"))
 			{
 				return false;
 			}
-			Choice.Mode = Value == TEXT("free") ? EDroneUiMode::Free : Value == TEXT("versus") ? EDroneUiMode::Versus : EDroneUiMode::TimeTrial;
+			Choice.Mode = Value == TEXT("free") ? EDroneUiMode::Free : Value == TEXT("versus") ? EDroneUiMode::Versus : Value == TEXT("duel") ? EDroneUiMode::Duel : EDroneUiMode::TimeTrial;
 		}
 		else if (Key == TEXT("rivals"))
 		{
@@ -100,6 +100,14 @@ bool FDroneUiPrefs::Read(const FString& Text)
 			}
 			Choice.Level = Value == TEXT("beginner") ? 0 : Value == TEXT("medium") ? 1 : 2;
 		}
+		else if (Key == TEXT("aim"))
+		{
+			if (Value != TEXT("wide") && Value != TEXT("normal") && Value != TEXT("narrow"))
+			{
+				return false;
+			}
+			Choice.Cone = Value == TEXT("wide") ? 0 : Value == TEXT("normal") ? 1 : 2;
+		}
 		else if (Key == TEXT("damage"))
 		{
 			if (Value != TEXT("off") && Value != TEXT("simplified") && Value != TEXT("realistic"))
@@ -116,6 +124,10 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		else if (Key == TEXT("drone"))
 		{
 			Choice.Drone = Value;
+		}
+		else if (Key == TEXT("own_drone"))
+		{
+			OwnDrone = Value;
 		}
 		else if (Key == TEXT("weather"))
 		{
@@ -150,12 +162,14 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("ghost"), bGhost ? TEXT("on") : TEXT("off"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
+	Add(TEXT("own_drone"), OwnDrone);
 	Add(TEXT("weather"), Choice.Weather);
 	// Vide sur Terre : rien n'est écrit.
 	Add(TEXT("world"), Choice.World);
-	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : Choice.Mode == EDroneUiMode::Versus ? TEXT("versus") : TEXT("time_trial"));
+	Add(TEXT("mode"), Choice.Mode == EDroneUiMode::Free ? TEXT("free") : Choice.Mode == EDroneUiMode::Versus ? TEXT("versus") : Choice.Mode == EDroneUiMode::Duel ? TEXT("duel") : TEXT("time_trial"));
 	Add(TEXT("rivals"), LexToString(Choice.Rivals));
 	Add(TEXT("level"), Choice.Level == 0 ? TEXT("beginner") : Choice.Level == 1 ? TEXT("medium") : TEXT("good"));
+	Add(TEXT("aim"), Choice.Cone == 0 ? TEXT("wide") : Choice.Cone == 1 ? TEXT("normal") : TEXT("narrow"));
 	Add(TEXT("style"), bManga ? TEXT("manga") : TEXT("realistic"));
 	TMap<FString, FString> Sorted = Looks;
 	Sorted.KeySort(TLess<FString>());

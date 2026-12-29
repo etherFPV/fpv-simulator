@@ -369,6 +369,8 @@ Haut de la grille : sans raccord, le saut serait de 0,015 m/s au plus à 10 m/s,
 - [ ] V2.7 Vols automatiques sur le bando, `venteux` et `rafales`, avec et sans champ : noter les chocs et l'écart au tracé.
 - [ ] V2.8 Étiquettes dans le contenu, le jour où le champ sert vraiment : en-tête des fichiers `data/weather` et texte de l'écran météo. « Vent derrière les murs : comparé à un cube plein ; ouvertures des ruines : [supposé], non comparé ».
 
+- [x] V2.9 Temps de la météo remis à zéro à tout retour au départ : demande du joueur, choc, panne de Betaflight. Course contre l'ordinateur, duel, reprise de poursuite et remise à l'endroit sur place : il continue, car l'épreuve continue (décision 89). L'en-tête du journal le note (`weather_restarts`) : un vol plus ancien se rejoue avec l'ancienne règle. Limite : le temps avance aussi pendant l'attente au départ, moteurs éteints, donc les rafales ne tombent au même instant du tour que si l'attente est la même.
+
 **Budget par pas** : il ne bouge pas.
 
 | Mesure (p99, machine calme) | Aujourd'hui [Mesuré] | Attendu [Estimé] | Limite |
@@ -408,10 +410,10 @@ kind = "rain"        # rain ou snow
 rate_mm_h = 5.0      # 0.1 à 50, équivalent en eau
 ```
 
-- [ ] Champ lu, borné, réécrit à l'identique. Refus : neige au-dessus de 3 °C [Supposé] ; hors de la Terre, champ ignoré et masqué.
-- [ ] Visibilité : le scénario la donne toujours. Refus si elle dépasse de plus de 50 % celle de la formule pour la pluie, ou 1,5 fois la classe annoncée pour la neige [Supposé].
-- [ ] Météos ajoutées [Supposé] : `pluie` (5 mm/h, vent 4, rafales 7, 5 000 m), `averse` (20 mm/h, 6/10, 2 300 m), `neige` (1 mm/h, 2/4, 800 m, −3 °C).
-- [ ] Carte des toits, calcul pur depuis le `.dscol` : altitude du point le plus haut par carré de 0,5 m, donnée à Unreal par une fonction ajoutée à la fin de l'API C.
+- [x] Champ lu, borné, réécrit à l'identique. Refus : neige au-dessus de 3 °C [Supposé] ; hors de la Terre, champ ignoré et masqué.
+- [ ] (pluie fait, neige à faire) Visibilité : le scénario la donne toujours. Refus si elle dépasse de plus de 50 % celle de la formule pour la pluie, ou 1,5 fois la classe annoncée pour la neige [Supposé].
+- [x] Météos ajoutées [Supposé] : `pluie` (5 mm/h, vent 4, rafales 7, 5 000 m), `averse` (20 mm/h, 6/10, 2 300 m), `neige` (1 mm/h, 2/4, 800 m, −3 °C).
+- [x] Carte des toits, calcul pur depuis le `.dscol` : altitude du point le plus haut par carré de 0,5 m, donnée à Unreal par une fonction ajoutée à la fin de l'API C.
 - [ ] Critères : sous une dalle, abri ; sous une fenêtre de toit, pluie ; `bando-freestyle` en moins de 100 ms ; même vol au bit près avec et sans `[precipitation]`, à vent égal.
 
 ---
@@ -426,8 +428,8 @@ Départ connu [Mesuré, 1080p, 890M] : `grand-bando` en matières réalistes, 8,
 
 | Effet | Moyen | Attendu [Estimé] | Limite |
 |---|---|---|---|
-| Pluie | 4 000 traits au plus autour de la caméra ; environ 0,3 écran de surface dessinée [Calculé : 150 pixels par trait] | 0,3 à 0,6 ms | 0,8 ms |
-| Neige | 4 000 points plus lents | 0,3 à 0,6 ms | 0,8 ms |
+| Pluie | 1 000 traits au plus dans un cube de 6 m autour de la caméra (4 000 dans 12 m coûtaient 2,4 à 3,0 ms par image, machine chargée) | 0,3 à 0,6 ms | 0,8 ms |
+| Neige | 1 000 points plus lents | 0,3 à 0,6 ms | 0,8 ms |
 | Gouttes sur l'objectif | Un seul passage sur l'image, 20 gouttes au plus | 0,1 à 0,3 ms | 0,3 ms |
 | Sol mouillé | Matière plus sombre et plus lisse, sans reflet calculé | moins de 0,1 ms | 0,2 ms |
 | Nuit | La lune remplace le soleil, une seule ombre ; 8 lampes proches sans ombre | 0,3 à 0,8 ms | 1,0 ms |
@@ -440,28 +442,29 @@ Départ connu [Mesuré, 1080p, 890M] : `grand-bando` en matières réalistes, 8,
 
 ## Lot P2 : pluie et neige à l'image
 
-- [ ] Chute vue depuis le drone : vitesse de la goutte + vent de la physique − vitesse du drone. À 20 m/s, la pluie vient de face.
-- [ ] Rien sous un toit, d'après la carte des toits, ni dans une maison. Limite écrite : la pluie inclinée n'entre pas par les fenêtres.
-- [ ] Gouttes sur l'objectif : réglage séparé, coupable. Aucune sous abri.
-- [ ] Texte « La pluie ne change pas le vol » dans le menu.
+- [x] Chute vue depuis le drone : vitesse de la goutte + vent de la physique − vitesse du drone. À 20 m/s, la pluie vient de face.
+- [x] Rien sous un toit, d'après la carte des toits, ni dans une maison. Limite écrite : la pluie inclinée n'entre pas par les fenêtres.
+- [x] Gouttes sur l'objectif : réglage séparé, coupable. Aucune sous abri.
+- [x] Texte « La pluie ne change pas le vol » dans le menu.
 - [ ] Effets arrêtés en pause ; un réglage par effet.
-- [ ] Neige : flocons seulement. Pas de neige au sol.
+- [x] Neige : flocons seulement. Pas de neige au sol.
 - [ ] Critères : même vol au bit près avec et sans image ; aucune goutte dessinée sous la dalle du bando sur 100 points ; angle de la pluie à 5° de l'angle calculé ; captures regardées. Son de pluie : seulement avec un enregistrement à licence claire.
 
 ## Lot N : nuit
 
-- [ ] La nuit est une **ambiance** de la carte, à côté de clair, couvert et soir ; une météo avec `[sun]` garde la priorité.
+- [x] La nuit est une **ambiance** de la carte, à côté de clair, couvert et soir ; une météo avec `[sun]` garde la priorité.
 - [ ] Lune : lumière directionnelle faible, une ombre. Ciel sombre peint. Exposition bornée : la caméra ne transforme pas la nuit en jour.
-- [ ] Portiques lumineux et bandes au départ, sans changer la carte ni les collisions. Lampes placées dans les cartes : plus tard, avec le générateur.
+- [x] Portiques lumineux et bandes au départ, sans changer la carte ni les collisions. Lampes placées dans les cartes : plus tard, avec le générateur.
 - [ ] Sans portique (vol libre) : lampes au départ, et la lune seule ailleurs.
 - [ ] Critères : même vol au bit près ; prochain portique au moins trois fois plus lumineux que ce qui l'entoure [Supposé], à 30 m, sur tous les passages de `anneau-10` ; sol visible à 10 m, soit une clarté moyenne de 0,05 à 0,25 dans la zone centrale [Supposé] ; surcoût sous la limite de P0.
-- [ ] Texte du menu : l'ambiance de nuit est un choix d'image, pas une autorisation de voler de nuit.
+- [x] Texte du menu : l'ambiance de nuit est un choix d'image, pas une autorisation de voler de nuit.
 
 ## Lot Z : météo changeante et batterie froide, en dernier
 
 - [ ] Mode `timeline` : 32 étapes au plus, interpolation linéaire, direction par le plus court chemin, déplacement du champ sans saut et présent dans le point de reprise.
 - [ ] Mode `random` : étapes tirées de la graine, puis même chemin que `timeline`.
 - [ ] Vent de la carte quand la direction change : un champ par tranche de 45° réellement parcourue, calculés au chargement, 8 au plus, mélangés sans passer à travers un mur.
+- [x] En attendant la batterie froide, le menu dit « Batterie froide non simulée » par air dense.
 - [ ] Batterie froide : chercher une source publiée sur la résistance d'une LiPo selon la température. Trouvée : table citée, 1 à partir de 15 °C. Sinon : 1 partout, et l'écran le dit.
 - [ ] Menu et affichage du vent qui change : après `Plugins/`.
 - [ ] Critères : une seule étape donne le même vol que `fixed`, au bit près ; aucun saut de plus de 0,05 m/s par ms au changement d'étape ; rejeu et point de reprise identiques ; chargement ≤ 3 s pour 8 directions ; budgets par pas de V2 inchangés.

@@ -4,7 +4,9 @@
 //! contrôle (8 octets de blake3)`, petit-boutistes. Un bloc de nature inconnue est ignoré. Un
 //! fichier coupé ou abîmé se lit jusqu'au dernier bloc sain, soit une seconde de perte au plus.
 use crate::game::{self, GameSetup, Play, Referee};
-use crate::sim::{CHECKPOINT_WORDS, Checkpoint, Pose, Sim, SimCommand, SimConfig};
+use crate::sim::{
+    CHECKPOINT_WORDS, Checkpoint, MAX_LASER, Pose, Sim, SimCommand, SimConfig, WeatherTime,
+};
 use crate::{TickInput, TickOutput};
 use drone_core::{Environment, MachCurve, World};
 use drone_course::Course;
@@ -69,8 +71,15 @@ const PILOT: u8 = 27;
 const LATE: u8 = 28;
 /// Réapparition ailleurs qu'au départ : place, puis cap.
 const RESET_TO: u8 = 29;
+/// Touches laser d'une hélice.
+const LASER: u8 = 30;
 /// Remise à l'endroit sur place.
 const UPRIGHT: u8 = 31;
+/// Geste du pilote sur le terrain, suivi d'un octet : 0, réparer sur place (hélices et batterie ;
+/// 23 reste la remise à neuf) ; 1, retourner le drone à la main.
+const FIELD: u8 = 33;
+/// Panne imposée d'une autre pièce qu'une pale. 30 et 32 sont réservés (laser, véhicules).
+const WEAR_PART: u8 = 34;
 
 /// Ce qui ne change pas pendant le vol.
 #[derive(Clone, Debug)]
@@ -87,6 +96,7 @@ impl Header {
             "world": world_id,
             "damage": c.damage as u64,
             "physics": drone_core::PHYSICS_VERSION,
+            "weather_restarts": true,
         });
         Self(v.to_string().into_bytes())
     }
@@ -96,6 +106,12 @@ impl Header {
         let v: Value = serde_json::from_slice(bytes).ok()?;
         let version = v["version"].as_str()?;
         (version != VERSION).then(|| version.into())
+    }
+
+    /// Faux pour un vol écrit quand le retour au départ gardait le temps de la météo.
+    fn weather_restarts(bytes: &[u8]) -> bool {
+        let v: Option<Value> = serde_json::from_slice(bytes).ok();
+        v.is_some_and(|v| v["weather_restarts"] == true)
     }
 
     fn read(bytes: &[u8], world: World) -> Option<(SimConfig, [u8; 32])> {
@@ -510,6 +526,8 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
         SimCommand::Weather(w) => encode_text(out, WEATHER, &weather_json(w.as_deref())),
         SimCommand::Damage(level) => out.extend([DAMAGE, *level as u8]),
         SimCommand::Repair => out.push(REPAIR),
+        SimCommand::Mend => out.extend([FIELD, 0]),
+        SimCommand::TurnOver => out.extend([FIELD, 1]),
         SimCommand::WearBlade {
             rotor,
             blade,
@@ -518,6 +536,11 @@ fn encode_command(out: &mut Vec<u8>, c: &SimCommand) {
             out.extend([WEAR_BLADE, *rotor, *blade]);
             out.extend(missing.to_le_bytes());
         }
+        SimCommand::WearPart { part, rotor, level } => {
+            out.extend([WEAR_PART, *part as u8, *rotor]);
+            out.extend(level.to_le_bytes());
+        }
+        SimCommand::Laser { rotor, hits } => out.extend([LASER, *rotor, *hits]),
     }
 }
 
@@ -636,8 +659,12 @@ impl<'a> Replay<'a> {
         if id != world_id {
             return Err(ReplayError::OtherWorld);
         }
+        let mut sim = Sim::new(config);
+        if !Header::weather_restarts(header) {
+            sim.weather_time = WeatherTime::Old;
+        }
         Ok(Self {
-            sim: Sim::new(config),
+            sim,
             scene: None,
             recorded_by,
             blocks,
@@ -743,10 +770,9 @@ impl<'a> Replay<'a> {
                 self.game().ok_or(ReplayError::OtherVersion)?;
                 continue;
             }
-            match self.entry() {
-                None => return Ok(None),
-                Some(Some(input)) => return Ok(Some(self.play(&input))),
-                Some(None) => {}
+            // Sceau correct, entrée inconnue : s'arrêter là ferait croire le vol fini.
+            if let Some(input) = self.entry().ok_or(ReplayError::BadHeader)? {
+                return Ok(Some(self.play(&input)));
             }
         }
     }
@@ -816,6 +842,7 @@ impl<'a> Replay<'a> {
             Some(l) if !start.fresh => l.advice.iter().map(|a| a.last).max().unwrap_or(0),
             _ => 0,
         };
+        self.sim.follow_rivals(Some(&start.setup));
         self.referee = Some(Referee::new(start.setup, &self.sim, start.ns).ok()?);
         Some(())
     }
@@ -883,6 +910,11 @@ impl<'a> Replay<'a> {
                 SimCommand::Damage(Level::from_index(level.into())?)
             }
             REPAIR => SimCommand::Repair,
+            FIELD => match take(&mut self.ticks)? {
+                [0] => SimCommand::Mend,
+                [1] => SimCommand::TurnOver,
+                _ => return None,
+            },
             WEAR_BLADE => {
                 let [rotor, blade] = take(&mut self.ticks)?;
                 let missing = f64::from_le_bytes(take(&mut self.ticks)?);
@@ -891,6 +923,20 @@ impl<'a> Replay<'a> {
                     blade,
                     missing,
                 }
+            }
+            WEAR_PART => {
+                let [part, rotor] = take(&mut self.ticks)?;
+                let level = f64::from_le_bytes(take(&mut self.ticks)?);
+                SimCommand::WearPart {
+                    part: drone_damage::Part::from_index(part)?,
+                    rotor,
+                    level,
+                }
+            }
+            LASER => {
+                let [rotor, hits] = take(&mut self.ticks)?;
+                (rotor < 4 && hits <= MAX_LASER).then_some(())?;
+                SimCommand::Laser { rotor, hits }
             }
             ENVIRONMENT | FIRST_ENVIRONMENT => {
                 let (env, wind) = read_environment(self.text()?)?;
@@ -1038,6 +1084,26 @@ mod tests {
         );
     }
 
+    /// Sceaux corrects, demande d'une autre version ou entrée coupée : jamais « rejeu identique ».
+    #[test]
+    fn an_unknown_entry_is_an_error() {
+        let mut sim = sim();
+        let header = Header::new(sim.config(), [0; 32]);
+        let point = sim.checkpoint();
+        let point: Vec<u8> = point.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let play = |ticks: &[u8]| {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header.0).unwrap();
+            write_block(&mut file, CHECKPOINT, &point).unwrap();
+            write_block(&mut file, TICKS, ticks).unwrap();
+            Replay::new(&file, World::flat(0.0), [0; 32])?.run_to_end()
+        };
+        assert_eq!(play(&[0, RESET, 0]), Ok(2));
+        for bad in [&[0, 255, 0][..], &[0, HAS_MOTORS, 0], &[0, DAMAGE]] {
+            assert_eq!(play(bad), Err(ReplayError::BadHeader), "{bad:?}");
+        }
+    }
+
     /// Sceaux corrects, météo impossible : le vol n'est pas donné pour fini.
     #[test]
     fn a_forged_weather_is_refused() {
@@ -1127,6 +1193,42 @@ mod tests {
         assert_eq!(play(MAX_STEPS), Ok((1, MAX_STEPS + 1)));
         for forged in [MAX_STEPS + 1, u64::MAX] {
             assert_eq!(play(forged), Err(ReplayError::BadHeader));
+        }
+    }
+
+    /// Retour au départ sous une météo : à zéro dans un vol récent, inchangé dans un ancien.
+    #[test]
+    fn an_old_flight_keeps_its_weather_time_after_a_reset() {
+        let text = include_str!("../../../../extensions/etherfpv.base/data/weather/rafales.toml");
+        let setup = Setup {
+            scenario: Scenario::from_toml(text).unwrap(),
+            seed: 5,
+            shelter: 0.0,
+            ground_z_m: 0.0,
+        };
+        let fly = TickInput {
+            motors: Some([0.0; 4]),
+            ..Default::default()
+        };
+        let mut ticks = vec![];
+        encode_text(
+            &mut ticks,
+            WEATHER,
+            &weather_json(Some(&Weather::new(setup).unwrap())),
+        );
+        (0..3).for_each(|_| encode_tick(&mut ticks, &fly, &mut None));
+        encode_command(&mut ticks, &SimCommand::Reset);
+        encode_tick(&mut ticks, &fly, &mut None);
+        let header = Header::new(sim().config(), [0; 32]).0;
+        let mut old: Value = serde_json::from_slice(&header).unwrap();
+        old.as_object_mut().unwrap().remove("weather_restarts");
+        for (header, left) in [(header, 0), (old.to_string().into_bytes(), 3)] {
+            let mut file = MAGIC.to_vec();
+            write_block(&mut file, HEADER, &header).unwrap();
+            write_block(&mut file, TICKS, &ticks).unwrap();
+            let mut replay = Replay::new(&file, World::flat(0.0), [0; 32]).unwrap();
+            assert_eq!(replay.run_to_end(), Ok(4));
+            assert_eq!(replay.sim().weather_steps(), left);
         }
     }
 

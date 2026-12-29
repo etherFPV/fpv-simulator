@@ -861,8 +861,11 @@ fn a_huge_ghost_or_a_pipe_is_refused() {
     assert_eq!(why, "fantôme : fichier trop gros");
 
     fs::remove_file(&file).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&file).status();
-    assert!(made.unwrap().success());
+    // Pas la commande `mkfifo` : un programme lancé garde un instant une copie des verrous des essais
+    // voisins, et leur ménage n'a pas lieu [Mesuré : 189 sur 3000 avec des enfants, 0 sans].
+    let path = std::ffi::CString::new(file.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: `path` finit par un zéro et vit pendant l'appel.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
     let (tell, told) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let why = profile.ghost(&c, &best).unwrap_err().to_string();

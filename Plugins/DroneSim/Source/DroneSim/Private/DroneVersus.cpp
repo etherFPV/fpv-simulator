@@ -7,6 +7,7 @@
 #include "DroneRivals.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneTestOptions.h"
 #include "Engine/Canvas.h"
 #include "GameFramework/PlayerController.h"
@@ -37,6 +38,7 @@ bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 		FParse::Value(Line, TEXT("DroneCarte="), Choice.Map, /*bShouldStopOnSeparator=*/false);
 		FParse::Value(Line, TEXT("DroneAdversaires="), Choice.Rivals);
 		FParse::Value(Line, TEXT("DroneNiveau="), Choice.Level);
+		FParse::Value(Line, TEXT("DroneVisee="), Choice.Cone);
 	}
 	// D'autres défauts à chaque course, sauf dans un essai qui donne sa graine.
 	uint64 Seed = 0;
@@ -56,12 +58,13 @@ bool UDroneSimSubsystem::AddRivals(const FString& Folder)
 		One.workdir = (const char*)Workdir.Get();
 		One.seed = Seed + i;
 		One.level = Choice.Level;
+		One.cone = Choice.Cone;
 		if (!Require(Api->add_opponent(Session, Catalog, &One)))
 		{
 			return false;
 		}
 	}
-	UE_CLOG(Choice.Rivals > 0, LogDroneSim, Display, TEXT("DRONESIM_COURSE adversaires=%d niveau=%d graine=%llu"), Choice.Rivals, Choice.Level, Seed);
+	UE_CLOG(Choice.Rivals > 0, LogDroneSim, Display, TEXT("DRONESIM_COURSE adversaires=%d niveau=%d visee=%d graine=%llu"), Choice.Rivals, Choice.Level, Choice.Cone, Seed);
 	return true;
 }
 
@@ -82,7 +85,8 @@ FString UDroneSimSubsystem::GetRaceNews() const
 void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double CmPerPixel)
 {
 	const DsRace* Race = Sim.GetRace();
-	if (!Race)
+	const DsDuel* Duel = Sim.GetDuel();
+	if (!Race && !Duel)
 	{
 		return;
 	}
@@ -90,13 +94,31 @@ void ADronePawn::ShowRivals(UDroneSimSubsystem& Sim, const FVector& Eye, double 
 	{
 		Rivals = GetWorld()->SpawnActor<ADroneRivals>();
 	}
-	Rivals->Follow(*Race, 100 * Sim.GetVehicle().diameter_m, Eye, CmPerPixel);
+	const double Diameter = 100 * Sim.GetVehicle().diameter_m;
+	if (Race)
+	{
+		Rivals->Follow(*Race, Diameter, Eye, CmPerPixel);
+	}
+	else
+	{
+		Rivals->Follow(*Duel, Sim.IsBeaming(1), Sim.IsBeaming(0), Diameter, Eye, CmPerPixel);
+	}
+}
+
+void ADroneOsd::DrawNextStep(const UDroneSimSubsystem& Sim, float Y)
+{
+	// Sans les menus, ces boutons ne font rien ; l'essai du duel demande la ligne pour la montrer.
+	static const bool bAsked = DRONE_TEST_FLAG("DroneAideFin");
+	if ((Sim.IsMenu() || bAsked) && !Sim.IsPaused())
+	{
+		const DsRadioState& Radio = Sim.GetRadio();
+		Write(DroneSim::NextStep(Radio.connected && Radio.gamepad, Sim.GetFlightView().bEnglish), 0.5f, Y, FColor::White, 0.9f);
+	}
 }
 
 void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 {
 	const bool bEnglish = Sim.GetFlightView().bEnglish;
-	auto Said = [bEnglish](const TCHAR* Fr, const TCHAR* En) { return bEnglish ? En : Fr; };
 	const APlayerController* Player = GetOwningPlayerController();
 	if (Player && Player->PlayerCameraManager)
 	{
@@ -120,7 +142,7 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	float Y = bOver ? 0.576f : 0.16f;
 	if (bOver)
 	{
-		Write(Said(TEXT("RÉSULTATS"), TEXT("RESULTS")), X, Y - 0.05f, FColor::White, 1.2f);
+		Write(DroneSim::Said(TEXT("course.resultats"), bEnglish), X, Y - 0.05f, FColor::White, 1.2f);
 	}
 	for (const int32 Seat : DroneSim::SeatOrder(Race))
 	{
@@ -135,6 +157,10 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	}
 	// Remis à zéro pour la revanche.
 	bRaceLogged = bOver;
+	if (bOver)
+	{
+		DrawNextStep(Sim, Y + 0.02f);
+	}
 
 	// Sous le temps du tour fini, montré en même temps à l'arrivée.
 	Write(Sim.GetRaceNews(), 0.5f, 0.36f, FColor::Yellow);
@@ -146,15 +172,15 @@ void ADroneOsd::DrawVersus(const UDroneSimSubsystem& Sim, const DsRace& Race)
 	{
 		// Le vent repart de zéro avec le décompte : le simulateur attend que les moteurs soient arrêtés.
 		const bool bArmed = Sim.GetState().armed != 0;
-		Write(bArmed ? Said(TEXT("Baisse l'interrupteur d'armement : le départ t'attend"), TEXT("Lower the arm switch: the start is waiting for you")) : Said(TEXT("Tous se préparent"), TEXT("Everyone is getting ready")), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
+		Write(DroneSim::Said(bArmed ? TEXT("course.baisser") : TEXT("course.preparation"), bEnglish), 0.5f, 0.46f, bArmed ? FColor::Yellow : FColor::White);
 	}
 	else if (Race.phase == DS_RACE_COUNTDOWN)
 	{
 		// Puis une attente tirée au sort : rien ne permet de deviner le signal.
-		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : FString(Said(TEXT("Attends le signal"), TEXT("Wait for the signal"))), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
+		Write(Race.countdown_s ? FString::FromInt(Race.countdown_s) : DroneSim::Said(TEXT("course.signal"), bEnglish), 0.5f, 0.46f, FColor::Yellow, Race.countdown_s ? 3 : 1.5f);
 	}
 	else if (Race.phase == DS_RACE_RUNNING && Race.time_ns < 1500000000)
 	{
-		Write(Said(TEXT("PARTEZ"), TEXT("GO")), 0.5f, 0.46f, FColor::Green, 2.5f);
+		Write(DroneSim::Said(TEXT("course.go"), bEnglish), 0.5f, 0.46f, FColor::Green, 2.5f);
 	}
 }

@@ -17,7 +17,24 @@ constexpr const TCHAR* DefaultDrone = TEXT("etherfpv.base/5inch-6s");
 FString BaseFolder();
 /** Copie la liste d'un catalogue ouvert. */
 TArray<FDroneContent> ReadContents(const DsCatalog& Catalog);
+/** Phrase d'un événement de jeu que le moteur envoie sans texte ; vide s'il n'y a rien à dire. */
+FString GameText(const DsEvent& Event, bool bEnglish);
 }
+
+/** Appuis sur un interrupteur de la radio, d'après le compteur de `DsRadioState`. */
+struct FDronePresses
+{
+	/** Vrai à un nouvel appui. Le compteur repart de zéro au branchement : ce n'est pas un appui. */
+	bool Update(bool bConnected, uint32 Count)
+	{
+		const bool bPressed = bConnected && Last && Count > *Last;
+		Last = bConnected ? TOptional<uint32>(Count) : TOptional<uint32>();
+		return bPressed;
+	}
+
+private:
+	TOptional<uint32> Last;
+};
 
 /** Dernier tour fini, à montrer quelques secondes. */
 struct FDroneLap
@@ -43,15 +60,19 @@ public:
 
 	virtual bool IsMenu() const override { return bMenu && bOurLevel; }
 	virtual TConstArrayView<FDroneContent> GetContents() const override { return Contents; }
-	virtual const FString& GetCatalogError() const override { return CatalogError; }
+	virtual FString GetCatalogError() const override;
 	virtual bool HasBetaflight() const override;
 	virtual bool HasRivals() const override;
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const override;
+	virtual FString DuelMap() const override;
 	virtual FString GetSettingsFolder() const override;
 	virtual FString GetPlayerFolder() const override;
 	virtual const FString& GetLeftover() const override { return Leftover; }
 	virtual bool ReopenContents() override;
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) override;
+	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) override;
+	virtual void CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop) override;
+	virtual int32 TakeContents() override;
 	virtual const FDroneRecords* ReadRecords(const FDroneFlightChoice& Choice) override;
 	virtual const TArray<FDroneLesson>* ReadLessons() override;
 	virtual const FDroneLessonEnd* GetLessonEnd() const override { return Lesson.GetEnd(); }
@@ -64,8 +85,14 @@ public:
 	virtual const FString& GetFailure() const override { return Failure; }
 	virtual void SetPaused(bool bPaused) override;
 	virtual bool IsStickLost() const override { return bStickLost; }
+	virtual bool TakePauseAsked() override { const bool bAsked = bPauseAsked; bPauseAsked = false; return bAsked; }
 	virtual void Respawn() override;
 	virtual bool AreWorldSettingsKept() const override { return bWorldSettingsKept; }
+	virtual bool CanTurnDroneOver() const override { return bFreeFlight && Wear.overturned != 0; }
+	virtual bool CanRepairOnSite() const override { return bFreeFlight && bWorn; }
+	/** Demandé depuis la pause : fait à la reprise. */
+	virtual void TurnDroneOver() override { bTurnAsked = true; }
+	virtual void RepairOnSite() override { bRepairAsked = true; }
 	virtual void ResetWorldSettings() override { bNewWorldSettings = true; }
 
 	/** Au début de chaque niveau de vol. */
@@ -105,7 +132,11 @@ public:
 	void FillTrace(int32 Count, const FVector& Middle) { Lesson.FillTrace(Count, Middle); }
 	/** Course contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
 	const DsRace* GetRace() const { return bHasRace ? &Race : nullptr; }
-	/** Dernière nouvelle de la course, vide après quelques secondes. */
+	/** Duel contre l'ordinateur, au même instant que GetState. Nul dans un autre mode. */
+	const DsDuel* GetDuel() const { return bHasDuel ? &Duel : nullptr; }
+	/** Cette place vient d'être touchée : montrer le faisceau. */
+	bool IsBeaming(uint32 Touched) const;
+	/** Dernière nouvelle de la course ou du duel, vide après quelques secondes. */
 	FString GetRaceNews() const;
 	/** Couleur du fantôme de ce vol ; vide : ne pas le montrer. */
 	const TOptional<FColor>& GetGhost() const { return Wanted.View.Ghost; }
@@ -143,6 +174,8 @@ public:
 	const DsRadioState& GetRadio() const { return Radio; }
 	/** Dernier message pour le pilote, vide après quelques secondes. */
 	FString GetMessage() const;
+	/** État du drone tant qu'il dure : dégâts, drone retourné, et le geste utile. Vide s'il est intact. */
+	const FString& GetDamageText() const { return DamageText; }
 	/** Vol impossible ou arrêté. Reste vrai jusqu'au vol suivant, quels que soient les messages. */
 	bool HasFailed() const { return !Failure.IsEmpty(); }
 	bool IsPaused() const { return State.phase == DS_PHASE_PAUSED; }
@@ -173,6 +206,7 @@ public:
 private:
 	/** L'essai donne sa propre météo au vol. */
 	friend class FDroneSimWeatherTest;
+	friend class FDroneSimStopTest;
 	/** Décor du niveau fait à la main, ou de la carte générée s'il y en a une. */
 	bool LoadLevel();
 	void Launch();
@@ -188,12 +222,19 @@ private:
 	/** Dans DroneVersus.cpp. `Folder` : début du dossier de travail de chaque adversaire. */
 	bool AddRivals(const FString& Folder);
 	void HandleRace(const DsEvent& Event, const FString& Text);
+	/** Dans DroneDuel.cpp. */
+	void HandleDuel(const DsEvent& Event, const FString& Text);
 	void HandleGame(const DsEvent& Event);
 	void HandleEvent(const DsEvent& Event);
-	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. */
-	bool Check(int32 Code);
+	/** En cas d'erreur, montre l'explication dix secondes ; le vol continue. `Key` : ce qui est refusé, si le code n'en dit pas plus. */
+	bool Check(int32 Code, const TCHAR* Key = TEXT("refus.action"));
 	/** En cas d'erreur, le vol échoue. */
-	bool Require(int32 Code);
+	bool Require(int32 Code, const TCHAR* Key = TEXT("refus.vol"), const FString& Id = FString());
+	/** Texte de `Key` dans la langue du vol. */
+	FString Said(const TCHAR* Key, const TMap<FString, FString>& Values = {}) const;
+	FString TitleOf(const FDroneContent& Content) const;
+	/** Le dernier refus dans la langue du vol. Le détail du simulateur va au journal. */
+	FString Refusal(int32 Code, const TCHAR* Key, const FString& Id = FString()) const;
 	/** Garde la première raison. Toujours faux. */
 	bool Fail(const FString& Why);
 	FString LastError() const;
@@ -201,13 +242,25 @@ private:
 	void WaitClosed();
 	/** Recharge le niveau, vide ou avec le vol choisi. */
 	void OpenLevel();
-	/** Ferme le catalogue s'il est ouvert, puis ouvre la base et les extensions du joueur. */
-	void OpenCatalog();
+	/** Remplace le catalogue et sa liste. Personne ne doit se servir de l'ancien. */
+	void UseLibrary(FDroneLibrary&& New);
+	/** Une lecture, ou un vol qui se ferme, se sert encore du catalogue. */
+	bool IsCatalogRead() const;
+	/** Une réponse lue dans l'ancien catalogue ne vaut plus rien. */
+	void ForgetReadings();
+	/** Lit la carte du vol demandé, dès que le catalogue est prêt. */
+	void ReadMap();
 	void Say(const FString& Text, double Seconds);
 
 	DsCatalog* Catalog = nullptr;
-	FString CatalogError, Leftover;
+	/** La base du jeu est refusée. */
+	bool bBadCatalog = false;
+	FString Leftover;
 	TArray<FDroneContent> Contents;
+	/** Change avec la liste. */
+	int32 ContentsNumber = 0;
+	/** Relu après l'atelier. À n'ouvrir que quand `Closing` est fini : son thread le remplit. */
+	TSharedPtr<FDroneLibrary> Fresh;
 	DsSession* Session = nullptr;
 	DsSeatState State = {};
 	DsVehicle Vehicle = {};
@@ -220,6 +273,10 @@ private:
 	FDroneLessonFlight Lesson;
 	DsRace Race = {};
 	bool bHasRace = false;
+	DsDuel Duel = {};
+	bool bHasDuel = false;
+	/** Fin du faisceau montré, par place touchée. */
+	double BeamEnd[2] = {};
 	FString RaceNews;
 	double RaceNewsEnd = 0;
 	FDroneLap Lap;
@@ -229,6 +286,8 @@ private:
 	int32 Impacts = 0;
 	uint32 Source = DS_INPUT_NONE;
 	double NextOwnerRequest = 0;
+	FDronePresses PausePresses, RespawnPresses;
+	bool bPauseAsked = false;
 	FString MapNotice;
 	FString WeatherText, FallText;
 	FString ShownLook = TEXT("clear");
@@ -248,6 +307,13 @@ private:
 	double FirstGateHeight = 1.5, StartHeight = 0;
 	FString Message;
 	double MessageEnd = 0;
+	FString DamageText;
+	DsDamage Wear = {};
+	/** Ni course, ni leçon, ni duel : les gestes de reprise y sont permis. */
+	bool bFreeFlight = false;
+	/** Hélice abîmée ou batterie éjectée. */
+	bool bWorn = false;
+	bool bTurnAsked = false, bRepairAsked = false;
 	FString Failure;
 
 	FDronePilotOptions Options;
@@ -269,7 +335,9 @@ private:
 	/** Lit le catalogue : libéré avant lui. */
 	TUniquePtr<FDroneLessonReader> LessonReader = MakeUnique<FDroneLessonReader>();
 	/** Vols et cartes qui se ferment, hors du thread du jeu. */
-	TFuture<void> Closing;
+	TSharedFuture<void> Closing;
+	/** Réglages Betaflight qui s'ouvrent : ce fil lit le catalogue. */
+	TSharedFuture<DsTuner*> Tuning;
 	/** Plus longue attente entre deux images pendant le chargement. */
 	double LastAdvance = 0;
 	double LongestFreeze = 0;

@@ -3,6 +3,7 @@
 
 #include "DroneSimControls.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 #include "DroneUiPrefs.h"
 #include "DroneUiSimExtensions.h"
 #include "DroneUiStyle.h"
@@ -13,6 +14,7 @@
 
 static const TCHAR* const TimeTrialId = TEXT("etherfpv.base/contre-la-montre");
 static const TCHAR* const VersusId = TEXT("etherfpv.base/course-ordinateur");
+static const TCHAR* const DuelId = TEXT("etherfpv.base/duel-ordinateur");
 static const TCHAR* const FreeId = TEXT("etherfpv.base/vol-libre");
 static const TCHAR* const CalmId = TEXT("etherfpv.base/calme");
 
@@ -33,7 +35,7 @@ void FDroneUiSimBackend::ReadContents()
 	SimDrones.Reset();
 	SimWeathers.Reset();
 	SimWorlds.Reset();
-	bTimeTrial = bVersus = false;
+	bTimeTrial = bVersus = bDuel = false;
 	for (const FDroneContent& One : Sim.GetContents())
 	{
 		auto Fill = [&](FDroneUiContent& Out)
@@ -52,6 +54,7 @@ void FDroneUiSimBackend::ReadContents()
 			Fill(Map);
 			Map.bValidated = One.bValidated;
 			Map.Looks = One.Looks;
+			Map.Drone = One.Drone;
 		}
 		else if (One.Kind == TEXT("drone"))
 		{
@@ -59,6 +62,9 @@ void FDroneUiSimBackend::ReadContents()
 			Fill(Drone);
 			Drone.bCalibrated = One.bCalibrated;
 			Drone.EarthProblem = One.EarthProblem;
+			Drone.Mass = One.Mass;
+			Drone.Cells = One.Cells;
+			Drone.bCheckFailed = One.bCheckFailed;
 		}
 		else if (One.Kind == TEXT("weather"))
 		{
@@ -91,6 +97,11 @@ void FDroneUiSimBackend::ReadContents()
 		{
 			bVersus = One.State == EDroneContentState::Available && Sim.HasRivals();
 		}
+		else if (One.Kind == TEXT("mode") && One.Id == DuelId)
+		{
+			bDuel = One.State == EDroneContentState::Available && Sim.HasRivals();
+			Arena = bDuel ? Sim.DuelMap() : FString();
+		}
 	}
 }
 
@@ -121,6 +132,15 @@ static FDroneFlightChoice ForSim(const FDroneUiChoice& Choice)
 		Out.Rivals = Choice.Rivals;
 		Out.Level = Choice.Level;
 	}
+	else if (Choice.Mode == EDroneUiMode::Duel)
+	{
+		Out.Mode = DuelId;
+		Out.Rivals = 1;
+		Out.Level = Choice.Level;
+		Out.Cone = Choice.Cone;
+		// « Calme » est la seule météo permise, et le simulateur n'en veut aucune.
+		Out.Weather.Reset();
+	}
 	Out.World = Choice.World;
 	return Out;
 }
@@ -144,6 +164,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	if (!bBetaflight)
 	{
 		return { EKind::Refused, { TEXT("refus.betaflight.absent"), {} } };
+	}
+	if (Choice.Mode == EDroneUiMode::Duel)
+	{
+		return Choice.Weather.IsEmpty() || Choice.Weather == CalmId ? FDroneUiVerdict{ EKind::Duel } : FDroneUiVerdict{ EKind::Refused, { TEXT("refus.duel.meteo"), {} } };
 	}
 	const bool bFree = Choice.Mode == EDroneUiMode::Free;
 	const FDroneUiWeather* Weather = SimWeathers.FindByPredicate([&](const FDroneUiWeather& W) { return W.Id == Choice.Weather; });
@@ -179,6 +203,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	{
 		return { EKind::Refused, { TEXT("refus.parcours"), {} } };
 	}
+	if (Found && Found->bTooBig)
+	{
+		return { EKind::Refused, { TEXT("refus.trop_grand"), {} } };
+	}
 	// Mêmes règles que `Referee::judge`, qui décide pendant le vol. L'appareil n'est pas encore connu ici :
 	// le texte ne promet rien.
 	FDroneUiVerdict Out{ EKind::Ranked, { TEXT("verdict.classe.appareil"), {} } };
@@ -189,6 +217,10 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 	else if (!Choice.Weather.IsEmpty() && Choice.Weather != CalmId)
 	{
 		Out = { EKind::Unranked, { TEXT("verdict.non_classe.meteo"), {} } };
+	}
+	else if (const FDroneUiWorld* World = SimWorlds.FindByPredicate([&](const FDroneUiWorld& W) { return W.Id == Choice.World; }); World && World->bCommunity)
+	{
+		Out = { EKind::Unranked, { TEXT("verdict.non_classe.monde"), {} } };
 	}
 	Out.Walls = Walls;
 	using ERecords = FDroneUiVerdict::ERecords;
@@ -208,7 +240,7 @@ FDroneUiVerdict FDroneUiSimBackend::Check(const FDroneUiChoice& Choice) const
 void FDroneUiSimBackend::StartFlight(const FDroneUiPrefs& Prefs, const FString& Look)
 {
 	Sim.SetOptions(ForFlight(Prefs));
-	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga });
+	Sim.Fly(ForSim(Prefs.Choice), { Prefs.bGhost ? DroneUiStyle::Theme(Prefs.bNight, Prefs.Options[EDroneUiOption::Colors] == 1).Active : TOptional<FColor>(), Look, Prefs.bManga, Prefs.Language == TEXT("en") });
 }
 
 void FDroneUiSimBackend::EndFlight()
@@ -254,7 +286,8 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 		// Une radio est réservée au vol, pas une manette : Options arrive toujours ici.
 		const APlayerController* Player = FirstPlayer();
 		auto Pressed = [Player](const FKey& Key) { return Player->WasInputKeyJustPressed(Key); };
-		const bool bAsked = Owner == EOwner::Flight && Player && (Pressed(EKeys::Escape) || Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Right));
+		const bool bSwitch = Sim.TakePauseAsked();
+		const bool bAsked = Owner == EOwner::Flight && (bSwitch || (Player && (Pressed(EKeys::Escape) || Pressed(EKeys::P) || Pressed(EKeys::Gamepad_Special_Right))));
 		return FDroneUiFlightEvent{ bAsked ? EKind::PauseAsked : EKind::Flying };
 	}
 	case EDroneFlightStep::Failed:
@@ -269,6 +302,11 @@ TOptional<FDroneUiFlightEvent> FDroneUiSimBackend::Poll()
 
 void FDroneUiSimBackend::ShareInput(const TSharedRef<SWidget>& Ui)
 {
+	if (const int32 Read = Sim.TakeContents(); Read != ContentsRead)
+	{
+		ContentsRead = Read;
+		ReadContents();
+	}
 	// Rien à voir derrière les menus, sauf le vol en pause.
 	GEngine->GameViewport->bDisableWorldRendering = Owner == EOwner::Menu && !bStarting;
 	APlayerController* Player = FirstPlayer();

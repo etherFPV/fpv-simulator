@@ -9,7 +9,7 @@ mod physics;
 mod solid;
 
 pub use betaflight::settings;
-pub use check::{Finding, Findings, check};
+pub use check::{Finding, Findings, check, seat};
 pub use drive::{BenchError, Drive, Origin, RHO_REF, Settled, command_low, drive, replay, settle};
 pub use endurance::{
     FullThrottle, Held, Profile, Pull, Range, Steady, endurance, flight_time, full_throttle, held,

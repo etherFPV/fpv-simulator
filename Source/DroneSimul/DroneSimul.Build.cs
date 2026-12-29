@@ -16,6 +16,7 @@ public class DroneSimul : ModuleRules
 				RuntimeDependencies.Add("$(ProjectDir)/" + Dossier + "/...", StagedFileType.NonUFS);
 			}
 			RuntimeDependencies.Add("$(ProjectDir)/Plugins/DroneUi/Resources/...", StagedFileType.UFS);
+			RuntimeDependencies.Add("$(ProjectDir)/Plugins/DroneSim/Resources/...", StagedFileType.UFS);
 		}
 	}
 }

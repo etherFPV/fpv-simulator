@@ -11,6 +11,9 @@ JOINT = 33.0
 LARGEUR = {"Tremble": 1.84}
 RECOUVRE = 15.0  # cm de bois laissés sous le joint, cachés dans le tronc
 CASE = 170.0  # cm ; une case de feuillage assez remplie porte une ombre, les autres laissent passer le soleil
+FIN = 2.5  # cm de rayon : au-delà, la cime est trop fine pour arrêter un drone [supposé]
+ECART = 5.0  # cm au plus entre l'image et la forme solide
+FACES = 8
 NOMS = ("Frene1", "Frene2", "Chene1", "Chene2", "Tremble", "Pin")
 
 
@@ -82,14 +85,82 @@ def ombre(sortie, points, faces, bas):
     return triangles
 
 
+def vers_axe(p, axe):
+    """Distance à l'axe, et rayon de la forme à cet endroit."""
+    trouve = []
+    for a, b in zip(axe, axe[1:]):
+        d = [b[k] - a[k] for k in range(3)]
+        t = min(1.0, max(0.0, sum((p[k] - a[k]) * d[k] for k in range(3)) / sum(v * v for v in d)))
+        trouve.append((math.dist(p, [a[k] + t * d[k] for k in range(3)]), a[3] + t * (b[3] - a[3])))
+    return min(trouve)
+
+
+def allege(axe):
+    """Moins de points, à 2 cm près en place et en rayon."""
+    a, b = axe[0], axe[-1]
+    pire, k = 0.0, 0
+    for i, p in enumerate(axe[1:-1], 1):
+        t = (p[2] - a[2]) / (b[2] - a[2])
+        ecart = math.dist(p, [u + t * (v - u) for u, v in zip(a, b)])
+        pire, k = max((pire, k), (ecart, i))
+    return allege(axe[: k + 1])[:-1] + allege(axe[k:]) if pire > 2.0 else [a, b]
+
+
+def tronc(fichier, points, large, bas):
+    """La suite solide du tronc : points de l'axe et rayon, en cm, depuis RECOUVRE sous le joint."""
+    lignes = open(fichier).read().split("\n")
+    axe = [[float(v) for v in l.split()] for l in lignes[1:] if l]
+    axe = [(x * large, y * large, z - bas, r * large) for x, y, z, r in axe]
+
+    def coupe(axe, quoi, limite):
+        for i, (a, b) in enumerate(zip(axe, axe[1:])):
+            if (a[quoi] - limite) * (b[quoi] - limite) <= 0 and a[quoi] != b[quoi]:
+                t = (limite - a[quoi]) / (b[quoi] - a[quoi])
+                return i, tuple(u + t * (v - u) for u, v in zip(a, b))
+        return None
+
+    # Presque tous les modèles commencent au joint : la forme descend un peu plus, cachée dans le tronc.
+    axe.insert(0, (*axe[0][:2], -RECOUVRE - 1, axe[0][3]) if axe[0][2] > -RECOUVRE else axe[0])
+    i, debut = coupe(axe, 2, -RECOUVRE)
+    axe = [debut] + axe[i + 1 :]
+    if trouve := coupe(axe, 3, FIN):
+        axe = axe[: trouve[0] + 1] + [trouve[1]]
+    axe = allege(axe)
+    # L'écorce du modèle, contre la forme : ses facettes s'écartent encore de 4 % du rayon.
+    ecorce = [(x, y, z - bas) for x, y, z in points[: int(lignes[0])] if 0 < z - bas < axe[-1][2]]
+    ecarts = [abs(d - r) + 0.04 * r for d, r in (vers_axe(p, axe) for p in ecorce)]
+    if len(ecarts) < 30 or max(ecarts) > ECART:
+        raise SystemExit(f"ÉCHEC : {fichier}, forme à {max(ecarts, default=0):.1f} cm de l'image, {len(ecarts)} points")
+    return axe, max(ecarts)
+
+
 def main(modeles, sorties):
     sorties.mkdir(parents=True, exist_ok=True)
+    troncs = []
     for nom in NOMS:
         large = LARGEUR.get(nom, 1.0)
         lus = [lire(modeles / f"{nom}_{k}.obj", large) for k in range(3)]
         bas = joint(lus[0][0], lus[0][3])
         restes = [ecrire(sorties / f"Arbre_{nom}_{k}.obj", *lu, bas) for k, lu in enumerate(lus)]
+        axe, ecart = tronc(modeles / f"{nom}_axe.txt", lus[0][0], large, bas)
+        troncs.append((nom, axe))
+        print(nom, f"cime solide {axe[-1][2] / 100:.1f} m, {len(axe)} points, à {ecart:.1f} cm de l'image")
         print(nom, f"joint {bas:.0f} cm", "triangles", *restes, "ombre", ombre(sorties / f"Ombre_{nom}.obj", lus[0][0], lus[0][3], bas))
+
+    with open(sorties / "tops.rs", "w") as o:
+        o.write("""//! Suite du tronc au-dessus des troncs de la carte. Fait par `scripts/arbres.sh` : ne pas modifier.
+//! Tiré des modèles d'ez-tree, licence MIT : `Plugins/DroneSim/EMPAQUETAGE`.
+
+/// Est, nord, hauteur et rayon, en mètres, le long de l'axe. L'origine est le sommet d'un tronc de
+/// [`JOINT_M`] de rayon. Même ordre que les matières d'arbre.
+""".replace("Plugins/DroneSim/EMPAQUETAGE", "empaquetage/EZ-TREE.txt"))
+        o.write(f"pub const JOINT_M: f64 = {JOINT / 100:.2f};\npub const TOPS: [&[[f64; 4]]; {len(troncs)}] = [\n")
+        for nom, axe in troncs:
+            o.write(f"    // {nom}\n    &[\n")
+            for p in axe:
+                o.write("        [" + ", ".join(f"{v / 100 + 0.0:.3f}" for v in p) + "],\n")
+            o.write("    ],\n")
+        o.write("];\n")
 
 
 if __name__ == "__main__":

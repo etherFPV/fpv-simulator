@@ -6,6 +6,7 @@
 #include "DroneUiLesson.h"
 #include "DroneUiOptions.h"
 #include "DroneUiTuner.h"
+#include "DroneUiWorkshop.h"
 
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
 enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Look, Go };
@@ -16,8 +17,8 @@ enum class EDroneUiDevice : uint8 { None, Radio, Gamepad, AtFlight };
 /** État vérifié au dernier contrôle. Installed : présent, ses réglages ne sont vus qu'au départ d'un vol. */
 enum class EDroneUiBetaflight : uint8 { Ready, Stopped, BadSetting, Installed, Missing };
 enum class EDroneUiEntry : uint8 { Fly, Lessons, Workshop, Training, Settings, Quit, Problems, Extensions };
-/** Versus : course contre l'ordinateur. */
-enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus };
+/** Versus : course contre l'ordinateur ; Duel : duel laser contre lui. */
+enum class EDroneUiMode : uint8 { TimeTrial, Free, Versus, Duel };
 /** Mêmes valeurs que `DS_DAMAGE_*`. */
 enum class EDroneUiDamage : uint8 { Off, Simplified, Realistic };
 enum class EDroneUiContent : uint8 { Available, Missing, Refused };
@@ -30,6 +31,8 @@ struct FDroneUiChoice
 	EDroneUiMode Mode = EDroneUiMode::TimeTrial;
 	/** Course : 1 à 3 adversaires, tous de même niveau (les valeurs `DS_LEVEL_*`). */
 	int32 Rivals = 1, Level = 0;
+	/** Duel : largeur du tir, la même pour les deux (les valeurs `DS_CONE_*`). */
+	int32 Cone = 0;
 	EDroneUiDamage Damage = EDroneUiDamage::Off;
 	/** Vide : la Terre. */
 	FString World;
@@ -71,6 +74,8 @@ struct FDroneUiMap : FDroneUiContent
 	int32 Laps = 3;
 	/** Ambiances proposées, « clear », « overcast » ou « evening » ; la première par défaut. Vide : clair seulement. */
 	TArray<FString> Looks;
+	/** Drone pour lequel elle est faite, proposé quand on la choisit. Vide : aucun. */
+	FString Drone;
 	/** Bâtiment : base et hauteur, vide s'il n'y en a pas. */
 	FBox Building{ ForceInit };
 
@@ -84,6 +89,8 @@ struct FDroneUiDrone : FDroneUiContent
 	int32 Cells = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
+	/** Drone de l'atelier dont la dernière vérification a raté : il vole quand même. */
+	bool bCheckFailed = false;
 	/** Pourquoi il ne part pas de la Terre, ou vide. */
 	FString EarthProblem;
 };
@@ -138,7 +145,7 @@ struct FDroneUiRecord
 
 struct FDroneUiVerdict
 {
-	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Refused };
+	enum class EKind : uint8 { Ranked, Unranked, Free, Versus, Duel, Refused };
 	EKind Kind = EKind::Ranked;
 	/** Raison d'un refus, avec le geste qui le règle ; ou d'un vol non classé ; ou précision sur un vol classé. */
 	FDroneUiMessage Reason;
@@ -202,6 +209,10 @@ public:
 	virtual bool HasVersus() const = 0;
 	/** L'ordinateur a un tracé de cette carte pour ce drone. Demandé à chaque image : ne lit rien sur le disque. */
 	virtual bool RivalsFly(const FString& Map, const FString& Drone) const = 0;
+	/** Le duel existe, avec le programme de l'adversaire. */
+	virtual bool HasDuel() const = 0;
+	/** Identifiant de la seule carte du duel. */
+	virtual FString DuelMap() const = 0;
 	/** Un contenu absent, manquant ou refusé est déjà traité par les menus. */
 	virtual FDroneUiVerdict Check(const FDroneUiChoice& Choice) const = 0;
 
@@ -233,6 +244,13 @@ public:
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const = 0;
 	/** Valeurs permises avec ce type de rates. */
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
+	/** Vrai : ouvrir l'atelier. Faux : arrêter ce qu'il fait, abandonner le brouillon, et relire la liste des drones. Le vrai jeu ne l'a pas encore. */
+	virtual void KeepWorkshop(bool bKeep) {}
+	/** La suite d'une demande se lit ici. */
+	virtual FDroneUiWorkshop Workshop() { return {}; }
+	/** Essai à blanc : devient le brouillon, rien n'est écrit. INDEX_NONE laisse une pièce comme elle est. */
+	virtual void TryParts(const FDroneUiDraft& Wanted) {}
+	virtual void WorkshopDo(EDroneUiWorkshopAction Action) {}
 	/** Vers le presse-papiers. */
 	virtual void Copy(const FString& Text) = 0;
 
@@ -252,6 +270,13 @@ public:
 	virtual void EndFlight() = 0;
 	virtual void SetPaused(bool bPaused) = 0;
 	virtual void Respawn() = 0;
+	/** Pendant un vol libre : le drone est tombé, trop penché pour armer. La pause propose de le retourner. */
+	virtual bool CanTurnOver() const { return false; }
+	/** Pendant un vol libre : hélice abîmée ou batterie éjectée. La pause propose de réparer sur place. */
+	virtual bool CanMend() const { return false; }
+	/** Faits à la reprise du vol. */
+	virtual void TurnOver() {}
+	virtual void Mend() {}
 	/** Pendant un vol : ses réglages ne suivent plus le préréglage de son monde. */
 	virtual bool AreWorldSettingsKept() const { return false; }
 	/** Le vol suivant reprend ce préréglage ; les anciens réglages restent parmi les versions. */

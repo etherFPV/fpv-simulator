@@ -24,16 +24,25 @@ static bool IsInProject(const FString& Folder)
 	return !Folder.IsEmpty() && !Project.IsEmpty() && Real(Folder).StartsWith(Project.EndsWith(TEXT("/")) ? Project : Project + TEXT("/"), ESearchCase::CaseSensitive);
 }
 
+/**
+ * Dans le projet, ou dossier vide préparé par un script, qui y pose cette marque : l'atelier refuse un
+ * dossier de travail pris dans un dépôt relié à un serveur. Un dossier de joueur n'a jamais la marque.
+ */
+static bool IsForTests(const FString& Folder)
+{
+	return IsInProject(Folder) || (!Folder.IsEmpty() && FPaths::FileExists(Folder / TEXT(".essai-drone-simul")));
+}
+
 /** `-DroneProfil=` passe devant XDG_DATA_HOME. Absent ou vide, il ne mène nulle part. */
 static bool IsProfileSafe(const TCHAR* Line)
 {
 	FString Profile;
-	return !FParse::Value(Line, TEXT("DroneProfil="), Profile) || Profile.IsEmpty() || IsInProject(Profile);
+	return !FParse::Value(Line, TEXT("DroneProfil="), Profile) || Profile.IsEmpty() || IsForTests(Profile);
 }
 
 bool DroneUiIsIsolated(const TCHAR* Line)
 {
-	return IsProfileSafe(Line) && IsInProject(FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_CONFIG_HOME"))) && IsInProject(FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_DATA_HOME")));
+	return IsProfileSafe(Line) && IsForTests(FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_CONFIG_HOME"))) && IsForTests(FPlatformMisc::GetEnvironmentVariable(TEXT("XDG_DATA_HOME")));
 }
 
 /** Les essais du vrai jeu changent des réglages et volent : jamais ceux du joueur, même lancés sans script. */
@@ -50,7 +59,7 @@ class FDroneUiTestsModule : public IModuleInterface
 		if (!IsProfileSafe(Line))
 		{
 			// Avant que le jeu n'ouvre ce dossier : il y ferait déjà le ménage des extensions.
-			UE_LOG(LogDroneUiTests, Error, TEXT("DRONEUI_ISOLEMENT refusé : -DroneProfil= sort du dossier du projet"));
+			UE_LOG(LogDroneUiTests, Error, TEXT("DRONEUI_ISOLEMENT refusé : -DroneProfil= n'est pas un dossier d'essai"));
 			GLog->Flush();
 			FPlatformMisc::RequestExitWithStatus(true, 1);
 			return;
@@ -64,7 +73,7 @@ class FDroneUiTestsModule : public IModuleInterface
 		for (const auto& [Name, Folder] : { TPair<const TCHAR*, const TCHAR*>(TEXT("XDG_CONFIG_HOME"), TEXT("reglages")), { TEXT("XDG_DATA_HOME"), TEXT("donnees") } })
 		{
 			// Un script peut n'avoir donné que l'un des deux.
-			if (!IsInProject(FPlatformMisc::GetEnvironmentVariable(Name)))
+			if (!IsForTests(FPlatformMisc::GetEnvironmentVariable(Name)))
 			{
 				FPlatformMisc::SetEnvironmentVar(Name, *(Own / Folder));
 			}

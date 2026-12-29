@@ -6,6 +6,8 @@ use glam::{DQuat, DVec3, dvec3};
 use std::sync::Arc;
 use weather::{Fall, Precipitation, Scenario, Setup, Sun};
 
+mod energie;
+
 fn scenario(id: &str) -> Scenario {
     let dir = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -141,6 +143,7 @@ fn drag_follows_the_formula() {
     assert!((got / left - 1.0).abs() < 1e-3, "{got} m/s, attendu {left}");
 }
 
+/// Il repart de zéro au départ, pour y retrouver les mêmes rafales ; ailleurs, l'épreuve continue.
 #[test]
 fn weather_time_only_runs_in_flight() {
     let mut sim = sim(Level::Off);
@@ -170,9 +173,15 @@ fn weather_time_only_runs_in_flight() {
     run(&mut sim, &silent, 1_000);
     assert_eq!(sim.phase(), Phase::Frozen);
     run(&mut sim, &input(0.0), 100);
-    sim.reset();
+    let start = sim.config().start;
+    sim.reset_to(start);
     run(&mut sim, &input(0.0), 100);
-    assert_eq!(sim.phase(), Phase::Respawning);
+    assert!(sim.weather_steps() > 0);
+    sim.reset();
+    (0..100).for_each(|_| {
+        sim.advance(&input(0.0));
+    });
+    assert_eq!((sim.phase(), sim.weather_steps()), (Phase::Respawning, 0));
 }
 
 #[test]
@@ -309,6 +318,7 @@ fn energy_in_the_air(sim: &Sim, wind: DVec3) -> f64 {
     p.body.mass_kg * (0.5 * (s.velocity - wind).length_squared() + 9.80665 * s.position.z)
         + 0.5 * w.dot(inertia * w)
         + rotors.map(|(r, w)| 0.5 * r.j_kg_m2 * w * w).sum::<f64>()
+        + energie::unbalance_energy(sim, wind)
 }
 
 /// Moteurs coupés, l'air est la seule force avec le poids : vu de l'air, il ne fait que freiner.
@@ -330,6 +340,8 @@ fn the_wind_never_gives_energy_seen_from_the_air() {
         sim.set_state(s);
         (0..3).for_each(|blade| sim.wear_blade(1, blade, 1.0));
         sim.wear_blade(2, 0, 0.3);
+        // Un premier pas : la quantité de mouvement du balourd n'est connue qu'ensuite.
+        sim.advance(&input(0.0));
         // Ce que le poids donne en hauteur est compté : seul l'air peut changer ce total.
         let mut last = energy_in_the_air(&sim, wind);
         let start = last;

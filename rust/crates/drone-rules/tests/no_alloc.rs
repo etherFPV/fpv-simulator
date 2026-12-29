@@ -53,6 +53,7 @@ fn laps_crashes_and_respawns_allocate_nothing() {
             attitude: DQuat::IDENTITY,
             sticks: None,
             impulse: if k == 700 { 10.0 } else { 0.0 },
+            fragile: false,
             pilot: &pilot,
         };
         game.step(&tick, &mut out);
@@ -84,6 +85,7 @@ fn a_full_lesson_allocates_nothing() {
             attitude: DQuat::IDENTITY,
             sticks: Some([(f64::from(k) * 0.1).sin(); 4]),
             impulse: if k == 900 { 10.0 } else { 0.0 },
+            fragile: false,
             pilot: &pilot,
         };
         f.game.step(&tick, &mut out);
@@ -123,4 +125,20 @@ fn a_chase_allocates_nothing() {
     std::hint::black_box(setup.lead_pose(&view, h.ns));
     let after = COUNT.with(Cell::get);
     assert_eq!((view.again, after), (0, before));
+}
+
+/// Touches, chute et réapparition d'un duel.
+#[test]
+fn a_duel_allocates_nothing() {
+    let mut m = Match::flying(1);
+    m.aim(0, 0.0);
+    m.news.reserve(64);
+    let before = COUNT.with(Cell::get);
+    m.run(2_100);
+    m.crash(1);
+    let asked = m.duel.ask(1);
+    m.run(6_000);
+    std::hint::black_box(m.duel.view());
+    let after = COUNT.with(Cell::get);
+    assert_eq!((asked, m.news.len(), after), (true, 3, before));
 }

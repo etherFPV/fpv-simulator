@@ -50,6 +50,8 @@ pub enum ModeError {
     Newer(String),
     /// Texte mal formé, champ inconnu ou valeur refusée.
     Bad(String),
+    /// Bien écrit, mais d'un autre genre que celui demandé.
+    OtherKind,
 }
 
 impl fmt::Display for ModeError {
@@ -58,6 +60,7 @@ impl fmt::Display for ModeError {
             Self::TooBig => write!(f, "fichier de mode de plus de 64 Kio"),
             Self::Newer(what) => write!(f, "{what} : demande une version plus récente du jeu"),
             Self::Bad(why) => write!(f, "fichier de mode refusé : {why}"),
+            Self::OtherKind => write!(f, "mode d'un autre genre"),
         }
     }
 }

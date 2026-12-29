@@ -11,3 +11,4 @@ publish.workspace = true
 [dependencies]
 doc-store.workspace = true
 drone-theory.workspace = true
+jiff.workspace = true

@@ -17,4 +17,8 @@ Vols du 28/12/2026, `drone-headless parcours` avec le vrai Betaflight, trois tou
 
 Le choc a disparu avec le pilote en Acro, sur la même carte.
 
-Pas encore volée dans Unreal. Dimensions des meubles et des fenêtres : supposées.
+Paquet livré : `extensions/etherfpv.base/data/maps/maison/1.0.0.dsmap`, avec le tracé des adversaires pour ce drone.
+
+Dans Unreal, le 28/12/2026 : décor à l'échelle, portiques orange bien visibles sur les murs clairs. Aucun tour entier contrôlé : le vol de démonstration passe 4 portiques sur 9, avec deux touches légères. En course, deux adversaires sur trois ont fini leurs trois tours ; le troisième a touché le montant de la première porte. Corrigé depuis.
+
+Dimensions des meubles et des fenêtres : supposées.

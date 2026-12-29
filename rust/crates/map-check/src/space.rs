@@ -1,7 +1,7 @@
 //! Géométrie de collision d'une carte générée : distances et lignes de vue.
 use dscol::Scene;
 use glam::{DMat3, DQuat, DVec3};
-use map_core::{Build, Document, LayerContent, Op};
+use map_core::{Build, Document, LayerContent, NET, Op};
 use parry3d_f64::bounding_volume::Aabb;
 use parry3d_f64::partitioning::{Bvh, BvhBuildStrategy};
 use parry3d_f64::query::details::local_ray_intersection_with_triangle;
@@ -186,6 +186,19 @@ impl Space {
         self.ray_past(from, toward, max, None)
     }
 
+    /// Première surface qui arrête le regard : un filet le laisse passer.
+    pub fn sight(
+        &self,
+        from: DVec3,
+        toward: DVec3,
+        max: f64,
+        ignored: Option<usize>,
+    ) -> Option<Hit> {
+        self.cast(from, toward, max, |object, material| {
+            Some(object) == ignored || material == NET
+        })
+    }
+
     /// Comme [`Self::ray`], sans voir l'objet `ignored`.
     pub fn ray_past(
         &self,
@@ -194,15 +207,23 @@ impl Space {
         max: f64,
         ignored: Option<usize>,
     ) -> Option<Hit> {
+        self.cast(from, toward, max, |object, _| Some(object) == ignored)
+    }
+
+    /// `through` : objet et matière que le rayon traverse. Une pièce n'a qu'une matière.
+    fn cast(
+        &self,
+        from: DVec3,
+        toward: DVec3,
+        max: f64,
+        through: impl Fn(usize, u32) -> bool,
+    ) -> Option<Hit> {
         let world = Ray::new(from, toward);
         let found = self.tree.find_best(
             max,
             |node, best| node.cast_ray(&world, best),
             |leaf, best| {
                 let (shape, object) = &self.leaves[leaf as usize];
-                if Some(*object) == ignored {
-                    return None;
-                }
                 let (distance, normal, material, outside) = match shape {
                     Leaf::Rod(rod, material) => {
                         let hit = rod.cast_local_ray_and_get_normal(&world, best, true)?;
@@ -227,6 +248,9 @@ impl Space {
                         (distance, normal, mesh.materials[t as usize], front)
                     }
                 };
+                if through(*object, material) {
+                    return None;
+                }
                 Some(Found(Hit {
                     distance,
                     point: from + toward * distance,

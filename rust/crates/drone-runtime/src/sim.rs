@@ -1,10 +1,11 @@
 use crate::ARM_CHANNEL;
+use crate::game::GameSetup;
 use drone_bf_link::Fdm;
 use drone_core::{
     Environment, Fields, Impact, Inputs, SUBSTEP_S, SensorFrame, SensorNoise, Sensors, State,
     Touches, World, brake_rotor, contact_points, step, step_faulty, step_touching,
 };
-use drone_damage::{Change, Damage, Level, MAX_CHANGES};
+use drone_damage::{Change, Damage, Level, MAX_CHANGES, Part};
 use drone_params::DroneParams;
 use glam::{DQuat, DVec3};
 use std::fmt;
@@ -32,7 +33,16 @@ const STILL_MPS: f64 = 0.05;
 const STILL_RAD_S: f64 = 0.5;
 /// Jeu sous le drone cherché pour le remettre à l'endroit : un sol penché de 20° passe encore.
 const ROOM_M: f64 = 0.005;
+/// Jusqu'où le pilote pose son drone quand il n'y a pas la place là où il est tombé [Supposé :
+/// un pas].
+const NEAR_M: f64 = 1.0;
+const NEAR_STEPS: [f64; 4] = [0.25, 0.5, 0.75, NEAR_M];
 const LEVEL_RAD: f64 = 3.0 * std::f64::consts::PI / 180.0;
+
+/// Hélice bridée par les touches laser d'un duel : ce qu'il en reste, selon le nombre de touches.
+const LASER: [f64; 4] = [1.0, 0.85, 0.65, 0.45];
+/// Une touche de plus ne bride plus l'hélice.
+pub const MAX_LASER: u8 = LASER.len() as u8 - 1;
 
 /// Point de départ : drone posé à plat.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -129,11 +139,26 @@ pub enum SimCommand {
     Damage(Level),
     /// Voir [`Sim::repair`]. Ignoré si c'est refusé.
     Repair,
+    /// Voir [`Sim::mend`]. Ignoré si c'est refusé.
+    Mend,
+    /// Voir [`Sim::turn_over`]. Ignoré si c'est refusé.
+    TurnOver,
     /// Voir [`Sim::wear_blade`].
     WearBlade {
         rotor: u8,
         blade: u8,
         missing: f64,
+    },
+    /// Voir [`Sim::wear_part`].
+    WearPart {
+        part: Part,
+        rotor: u8,
+        level: f64,
+    },
+    /// Voir [`Sim::set_laser`].
+    Laser {
+        rotor: u8,
+        hits: u8,
     },
 }
 
@@ -165,6 +190,11 @@ pub enum DamageRefused {
     Moving,
     /// Le fichier du drone ne décrit pas sa solidité.
     Undescribed,
+    Paused,
+    /// Drone en cours de remise en place, ou Betaflight muet : ce n'est pas une pause.
+    Settling,
+    /// Nulle part où poser le drone à plat à un mètre à la ronde.
+    NoRoom,
 }
 
 impl fmt::Display for DamageRefused {
@@ -173,11 +203,28 @@ impl fmt::Display for DamageRefused {
             Self::Armed => "Désarmez le drone avant de changer ou de réparer ses dégâts",
             Self::Moving => "Le drone doit être immobile pour être réparé",
             Self::Undescribed => "Ce drone n'a pas de données de solidité : dégâts impossibles",
+            Self::Paused => "Le vol est en pause : reprendre d'abord",
+            Self::Settling => "Le drone n'est pas encore prêt : réessayer dans un instant",
+            Self::NoRoom => {
+                "Pas la place de poser le drone ici : « Réapparaître » le ramène au départ"
+            }
         })
     }
 }
 
 impl std::error::Error for DamageRefused {}
+
+/// Quand le temps de la météo repart de zéro, et quand il avance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WeatherTime {
+    /// Seul en vol : un retour au départ est une épreuve nouvelle, avec les mêmes rafales.
+    Own,
+    /// Des adversaires continuent : le temps reste le leur, aussi pendant un retour au départ ou
+    /// un silence de Betaflight. Le décompte de la course le remet à zéro pour tous.
+    Shared,
+    /// Vol écrit avant ces règles : jamais de remise à zéro, et il n'avance qu'en vol.
+    Old,
+}
 
 #[derive(Clone, Debug)]
 pub struct Sim {
@@ -188,9 +235,13 @@ pub struct Sim {
     weather: Option<Arc<Weather>>,
     /// Pas de vol vécus par la météo.
     weather_steps: u64,
+    pub(crate) weather_time: WeatherTime,
     /// Ceux du drone dans son état actuel.
     worn: DroneParams,
     damage: Damage,
+    /// Touches laser de chaque hélice, au plus [`MAX_LASER`]. Ni une réapparition ni une
+    /// réparation ne les efface : l'arbitre du duel seul en décide, et les efface à la fin.
+    laser: [u8; 4],
     /// Réglage de la prochaine réapparition.
     next_level: Level,
     touches: Touches,
@@ -246,10 +297,12 @@ impl Sim {
         Self {
             damage: Damage::new(&config.params, config.damage, config.seed),
             worn: config.params.clone(),
+            laser: [0; 4],
             next_level: config.damage,
             base: (config.env.clone(), config.wind),
             weather: None,
             weather_steps: 0,
+            weather_time: WeatherTime::Own,
             touches: Touches::default(),
             state,
             sensors,
@@ -358,11 +411,21 @@ impl Sim {
             SimCommand::Repair => {
                 let _ = self.repair();
             }
+            SimCommand::Mend => {
+                let _ = self.mend();
+            }
+            SimCommand::TurnOver => {
+                let _ = self.turn_over();
+            }
             SimCommand::WearBlade {
                 rotor,
                 blade,
                 missing,
             } => self.wear_blade(rotor.into(), blade.into(), missing),
+            SimCommand::WearPart { part, rotor, level } => {
+                self.wear_part(part, rotor.into(), level)
+            }
+            SimCommand::Laser { rotor, hits } => self.set_laser(rotor, hits),
         }
     }
 
@@ -379,7 +442,7 @@ impl Sim {
         self.visit(&mut Fields::load(&mut words));
         // Les défauts se recalculent ; l'élan des balourds, lui, vient du point de reprise.
         let carried = self.damage.faults().carried;
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         self.damage.faults_mut().carried = carried;
     }
 
@@ -418,6 +481,12 @@ impl Sim {
         self.damage.visit_wear(f);
         // En dernier : un ancien point de reprise vaut zéro ici, comme un vol sans météo.
         f.u64(&mut self.weather_steps);
+        // De même : sans touche.
+        for hits in &mut self.laser {
+            let mut n = u64::from(*hits);
+            f.u64(&mut n);
+            *hits = n.min(MAX_LASER.into()) as u8;
+        }
     }
 
     pub fn damage(&self) -> &Damage {
@@ -428,13 +497,15 @@ impl Sim {
     pub fn refusal(&self, c: &SimCommand) -> Option<DamageRefused> {
         let undescribed = self.config.params.damage.is_none();
         match c {
-            SimCommand::Damage(_) | SimCommand::Repair if self.maybe_armed() => {
+            SimCommand::Damage(_) | SimCommand::Repair | SimCommand::Mend if self.maybe_armed() => {
                 Some(DamageRefused::Armed)
             }
             SimCommand::Damage(level) if *level != Level::Off && undescribed => {
                 Some(DamageRefused::Undescribed)
             }
-            SimCommand::Repair if !self.is_still() => Some(DamageRefused::Moving),
+            SimCommand::Repair | SimCommand::Mend if !self.is_still() => {
+                Some(DamageRefused::Moving)
+            }
             _ => None,
         }
     }
@@ -467,6 +538,23 @@ impl Sim {
         Ok(())
     }
 
+    /// Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
+    /// détruite. Bras, moteurs, châssis et éléments gardent leurs dégâts ; la charge ne change pas.
+    pub fn mend(&mut self) -> Result<(), DamageRefused> {
+        if let Some(why) = self.refusal(&SimCommand::Mend) {
+            return Err(why);
+        }
+        // Batterie remise : le centre de gravité revient à sa place, le drone ne bouge pas.
+        let rate = self.state.omega_body(&self.worn);
+        let back = self.worn.rotors[0].pos_m;
+        self.damage.mend(&self.config.params);
+        self.dress();
+        let back = DVec3::from_array(back) - DVec3::from_array(self.worn.rotors[0].pos_m);
+        self.state.position += self.state.attitude * back;
+        self.state.set_omega_body(&self.worn, rate);
+        Ok(())
+    }
+
     /// Panne imposée, pour un essai ou une leçon : la pale perd cette fraction, même en vol.
     /// Sans effet si les dégâts sont désactivés.
     pub fn wear_blade(&mut self, rotor: usize, blade: usize, missing: f64) {
@@ -474,12 +562,59 @@ impl Sim {
         self.wear();
     }
 
+    /// Panne imposée d'une autre pièce (moteur bloqué, bras rompu, batterie éjectée…), même en
+    /// vol. Réglage réaliste seulement.
+    pub fn wear_part(&mut self, part: Part, rotor: usize, level: f64) {
+        let rate = self.state.omega_body(&self.worn);
+        let shift = self
+            .damage
+            .set_part(&self.config.params, part, rotor, level);
+        self.wear();
+        if let Some(shift) = shift {
+            self.eject(shift, rate);
+        }
+    }
+
+    /// Batterie partie : même rotation, autour du nouveau centre de gravité.
+    fn eject(&mut self, shift: DVec3, rate: DVec3) {
+        let s = &mut self.state;
+        s.position += s.attitude * shift;
+        s.velocity += s.attitude * rate.cross(shift);
+        s.set_omega_body(&self.worn, rate);
+    }
+
+    /// Touches laser d'une hélice, même en vol et même sans dégâts. Une hélice ou un nombre qui
+    /// n'existe pas est ignoré.
+    pub fn set_laser(&mut self, rotor: u8, hits: u8) {
+        if let Some(to) = self.laser.get_mut(usize::from(rotor))
+            && hits <= MAX_LASER
+        {
+            *to = hits;
+            self.wear();
+        }
+    }
+
+    pub fn laser(&self) -> &[u8; 4] {
+        &self.laser
+    }
+
+    /// Seul endroit qui écrit `worn` : les chocs, puis le laser par-dessus.
+    fn dress(&mut self) {
+        self.damage.apply(&self.config.params, &mut self.worn);
+        for (r, hits) in self.worn.rotors.iter_mut().zip(self.laser) {
+            let p = &mut r.prop;
+            for x in [&mut p.kf, &mut p.kq, &mut p.lambda, &mut p.kh, &mut p.km] {
+                *x *= LASER[usize::from(hits)];
+            }
+        }
+    }
+
     /// Drone dans son état actuel. Une pale qui part emporte son moment cinétique : le châssis
     /// garde sa rotation.
     fn wear(&mut self) {
         let rate = self.state.omega_body(&self.worn);
         let before = self.worn.rotors.each_ref().map(|r| r.j_kg_m2);
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         if before != self.worn.rotors.each_ref().map(|r| r.j_kg_m2) {
             self.state.set_omega_body(&self.worn, rate);
         }
@@ -490,7 +625,7 @@ impl Sim {
         let rate = self.state.omega_body(&self.worn);
         let back = self.worn.rotors[0].pos_m;
         self.damage.renew(&self.config.params, level);
-        self.damage.apply(&self.config.params, &mut self.worn);
+        self.dress();
         let back = DVec3::from_array(back) - DVec3::from_array(self.worn.rotors[0].pos_m);
         if back != DVec3::ZERO {
             self.state.position += self.state.attitude * back;
@@ -514,12 +649,18 @@ impl Sim {
         }
     }
 
-    /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause.
+    /// Repose le drone au départ, neuf et batterie pleine. Met fin à une pause. Seul en vol, les
+    /// mêmes rafales reviennent, demande du joueur ou retour après un choc : c'est un nouvel
+    /// essai, à comparer au précédent et au fantôme.
     pub fn reset(&mut self) {
+        if self.weather_time == WeatherTime::Own {
+            self.weather_steps = 0;
+        }
         self.reset_to(self.config.start);
     }
 
-    /// Comme [`Self::reset`], à une autre place, pour cette fois seulement.
+    /// Comme [`Self::reset`], à une autre place, pour cette fois seulement. L'épreuve continue :
+    /// le temps de la météo aussi.
     pub fn reset_to(&mut self, start: Pose) {
         self.renew(self.next_level);
         self.place(State::on_ground(
@@ -532,7 +673,18 @@ impl Sim {
     /// Remet le drone à plat là où il est, même usure et même batterie. C'est une aide du jeu,
     /// pas une simulation. Faux si le drone est armé, bouge, ou n'a pas la place.
     pub fn upright(&mut self) -> bool {
-        let Some(pose) = self.room() else {
+        self.put_upright(false)
+    }
+
+    /// Le pilote va retourner son drone à la main : comme [`Sim::upright`], mais posé à côté, à
+    /// un mètre au plus, s'il n'a pas la place là où il est. Hors de toute épreuve chronométrée :
+    /// un déplacement y changerait le tour.
+    pub fn turn_over(&mut self) -> bool {
+        self.put_upright(true)
+    }
+
+    fn put_upright(&mut self, near: bool) -> bool {
+        let Some(pose) = self.room(near) else {
             return false;
         };
         let mut state = State::on_ground(&self.worn, pose.ground, pose.yaw);
@@ -541,23 +693,58 @@ impl Sim {
         true
     }
 
-    /// Sol sous le drone, s'il peut s'y poser à plat sans rien toucher d'autre.
-    fn room(&self) -> Option<Pose> {
+    /// Pourquoi le drone ne peut pas être retourné maintenant. `None` : [`Sim::turn_over`] si
+    /// `near`, sinon [`Sim::upright`], réussira.
+    pub fn upright_refusal(&self, near: bool) -> Option<DamageRefused> {
+        if self.phase == Phase::Paused {
+            Some(DamageRefused::Paused)
+        } else if self.phase != Phase::Flying {
+            Some(DamageRefused::Settling)
+        } else if self.maybe_armed() {
+            Some(DamageRefused::Armed)
+        } else if !self.is_still() {
+            Some(DamageRefused::Moving)
+        } else if self.room(near).is_none() {
+            Some(DamageRefused::NoRoom)
+        } else {
+            None
+        }
+    }
+
+    /// Où poser le drone à plat sans rien toucher : sous lui d'abord ; sinon, si `near`, à côté,
+    /// au plus près et à un mètre au plus, comme le pilote qui le ramasse. Jamais derrière un
+    /// obstacle.
+    fn room(&self, near: bool) -> Option<Pose> {
         if self.phase != Phase::Flying || self.maybe_armed() || !self.is_still() {
             return None;
         }
         let points = contact_points(&self.worn).map(DVec3::length);
         let radius = points.fold(0.0, f64::max);
         let (world, center) = (&self.config.world, self.state.position);
-        let down = world.ray(center, center - DVec3::Z * (radius + ROOM_M))?;
-        let ground = center - DVec3::Z * down;
-        // La sphère du drone, posée là : large, donc prudente.
-        let sphere = ground + DVec3::Z * (radius + ROOM_M);
         let ahead = self.state.attitude * DVec3::X;
-        world.is_clear(sphere, radius).then(|| Pose {
-            ground,
-            yaw: ahead.y.atan2(ahead.x),
-        })
+        let yaw = ahead.y.atan2(ahead.x);
+        // Vu du centre du drone : ni à travers un mur, ni au-dessus d'une étagère.
+        let spot = |aside: DVec3| {
+            let from = center + aside;
+            if aside != DVec3::ZERO && world.ray(center, from).is_some() {
+                return None;
+            }
+            let down = world.ray(from, from - DVec3::Z * (radius + ROOM_M))?;
+            let ground = from - DVec3::Z * down;
+            // La sphère du drone, posée là : large, donc prudente.
+            let sphere = ground + DVec3::Z * (radius + ROOM_M);
+            world
+                .is_clear(sphere, radius)
+                .then_some(Pose { ground, yaw })
+        };
+        let around = NEAR_STEPS.iter().flat_map(|far| {
+            (0..8).map(move |k| {
+                let turn = yaw + std::f64::consts::FRAC_PI_4 * f64::from(k);
+                DVec3::new(turn.cos(), turn.sin(), 0.0) * *far
+            })
+        });
+        let around = around.filter(|_| near);
+        std::iter::once(DVec3::ZERO).chain(around).find_map(spot)
     }
 
     /// Montre à Betaflight la rotation vers cet état, puis attend son estimation.
@@ -644,8 +831,15 @@ impl Sim {
             let at = s.position + s.attitude * DVec3::from_array(r);
             w.wind(self.weather_steps, at)
         });
-        if self.phase == Phase::Flying {
+        if self.phase == Phase::Flying || self.weather_time == WeatherTime::Shared {
             self.weather_steps += 1;
+        }
+    }
+
+    /// Au début d'une partie. Sans effet sur un vol d'avant ces règles.
+    pub(crate) fn follow_rivals(&mut self, game: Option<&GameSetup>) {
+        if game.is_some_and(GameSetup::has_rivals) && self.weather_time == WeatherTime::Own {
+            self.weather_time = WeatherTime::Shared;
         }
     }
 
@@ -655,13 +849,21 @@ impl Sim {
         self.receive(input);
         let mut shocks = Shocks::default();
         let mut unstable = false;
+        let turning = self.phase == Phase::Respawning && self.respawn.step <= TURN_STEPS;
+        // Le drone ne vole pas, ses adversaires si.
+        if self.weather_time == WeatherTime::Shared
+            && self.weather.is_some()
+            && (turning || self.phase == Phase::Frozen)
+        {
+            self.weather_steps += 1;
+        }
         match self.phase {
             Phase::Paused | Phase::Frozen => {
                 let probe = self.phase == Phase::Frozen && self.steps.is_multiple_of(PROBE_STEPS);
                 self.time_ns += if probe { STEP_NS } else { 1 };
                 self.last_fdm.time_s = self.time_s();
             }
-            Phase::Respawning if self.respawn.step <= TURN_STEPS => {
+            Phase::Respawning if turning => {
                 self.time_ns += STEP_NS;
                 self.last_fdm = self.turning_fdm();
             }
@@ -772,11 +974,7 @@ impl Sim {
                 let rate = self.state.omega_body(&self.worn);
                 self.wear();
                 if let Some(shift) = done.shift {
-                    // Batterie partie : même rotation, autour du nouveau centre de gravité.
-                    let s = &mut self.state;
-                    s.position += s.attitude * shift;
-                    s.velocity += s.attitude * rate.cross(shift);
-                    s.set_omega_body(&self.worn, rate);
+                    self.eject(shift, rate);
                 }
             }
         }

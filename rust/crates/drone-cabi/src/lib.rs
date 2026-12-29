@@ -7,6 +7,8 @@
 
 mod catalog;
 mod controls;
+mod damage;
+mod duel;
 mod game;
 mod input;
 mod map;
@@ -17,10 +19,12 @@ mod session;
 mod tuning;
 mod types;
 mod wind;
+mod workshop;
 
 pub use catalog::{DsCatalog, DsOffers};
 pub use controls::DsControls;
 use glam::DVec2;
+use hangar_core::workspace::Programs;
 pub use package::DsPackage;
 pub use session::DsSession;
 use session::{Failure, attempt};
@@ -30,6 +34,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 pub use tuning::DsTuner;
 pub use types::*;
+pub use workshop::DsWorkshop;
 
 // `destroy` depuis un autre thread.
 const _: () = {
@@ -86,6 +91,7 @@ pub struct DsApi {
         seed: u64,
     ) -> i32,
     pub set_paused: unsafe extern "C" fn(s: *mut DsSession, paused: u32) -> i32,
+    /// En duel, `DS_ERROR_STATE` si le joueur n'est pas tombé.
     pub reset: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     /// Relance Betaflight après un plantage.
     pub relaunch: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
@@ -142,6 +148,20 @@ pub struct DsApi {
     /// Remet le drone à neuf sur place. Refusé si l'interrupteur est levé ou si le drone bouge.
     pub repair: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
     pub get_damage: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsDamage) -> i32,
+    /// Réparation de terrain, sur place : hélices changées, batterie remise si elle n'est pas
+    /// détruite. Le reste garde ses dégâts, la charge ne change pas. Mêmes refus que `repair`,
+    /// et en pause. Vol libre seulement : `DS_ERROR_STATE` en course, en leçon et en duel.
+    pub mend: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// Le pilote va retourner son drone à la main : remis à plat sur place, mêmes dégâts, même
+    /// batterie. Une aide du jeu, pas le mode tortue de Betaflight. Vol libre seulement ; refusé
+    /// en pause, si l'interrupteur est levé, si le drone bouge ou s'il n'est pas penché. Posé à
+    /// côté, à un mètre au plus, s'il n'a pas la place là où il est ; sinon rien ne bouge et
+    /// un événement de refus le dit : revenir au départ reste le choix du joueur.
+    pub upright: unsafe extern "C" fn(s: *mut DsSession, seat: u32) -> i32,
+    /// État du drone à montrer tant qu'il dure : le geste utile, puis toutes les causes. Vide
+    /// si le drone est intact et à l'endroit.
+    pub get_damage_text:
+        unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsText) -> i32,
     /// Dès que `set_vehicle` ou `choose_vehicle` a réussi.
     pub get_vehicle: unsafe extern "C" fn(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32,
     /// Ouvre le dossier d'une extension : noms et tailles contrôlés ici, empreintes au
@@ -206,11 +226,11 @@ pub struct DsApi {
         winds: *mut f64,
     ) -> i32,
     /// Mode de jeu du catalogue, après la fin de `load_map` et avant `start` ; un nouveau
-    /// `load_map` le retire. Une course sur une carte sans parcours est refusée. Sans mode : ni
-    /// règles, ni chronomètre. Attend le disque.
+    /// `load_map` le retire. Une course sur une carte sans parcours est refusée, un duel hors de sa
+    /// carte aussi. Sans mode : ni règles, ni chronomètre. Attend le disque.
     pub load_mode:
         unsafe extern "C" fn(s: *mut DsSession, c: *const DsCatalog, id: *const c_char) -> i32,
-    /// `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode.
+    /// `DS_COMMAND_*`. `DS_ERROR_STATE` sans mode, ou en duel si le joueur n'est pas tombé.
     pub game_command: unsafe extern "C" fn(s: *mut DsSession, command: u32) -> i32,
     /// `DS_ERROR_STATE` sans mode, ou avant `start`.
     pub get_game_state:
@@ -372,9 +392,9 @@ pub struct DsApi {
     /// Zone de l'étape en cours, ou de la première avant le décollage. Mêmes erreurs que
     /// `get_game_text`.
     pub get_lesson_zone: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
-    /// Ajoute un adversaire, trois au plus, après un `load_mode` de genre `DS_MODE_VERSUS` et
-    /// avant `start`, qui les lance tous. Refusé si l'ordinateur ne connaît pas de tracé de cette
-    /// carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
+    /// Ajoute un adversaire, trois au plus, un seul en duel, après un `load_mode` de genre
+    /// `DS_MODE_VERSUS` ou `DS_MODE_DUEL` et avant `start`, qui les lance tous. Refusé en course si
+    /// l'ordinateur ne connaît pas de tracé de cette carte pour le drone choisi. Changer de drone, de carte ou de mode les retire tous.
     /// `start` est à appeler depuis un thread qui dure : sa fin tue les adversaires. `destroy` les
     /// arrête. Attend le disque.
     pub add_opponent: unsafe extern "C" fn(
@@ -441,6 +461,55 @@ pub struct DsApi {
         count: *const u32,
         out: *mut f32,
     ) -> i32,
+    /// Atelier : change hélices, moteurs et batterie d'un drone, sans session. `data` : dossier du
+    /// joueur, créé au besoin ; rien n'est écrit ailleurs. `headless` et `betaflight` : programmes
+    /// du vol automatique, qui peuvent manquer. N'attend rien : `busy`, puis le premier modèle
+    /// choisi et les listes remplies, ou `DS_WORKSHOP_FILES` si le dossier est illisible.
+    pub open_workshop: unsafe extern "C" fn(
+        data: *const c_char,
+        headless: *const c_char,
+        betaflight: *const c_char,
+        out: *mut *mut DsWorkshop,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    pub workshop_view: unsafe extern "C" fn(w: *const DsWorkshop, out: *mut DsWorkshopView) -> i32,
+    /// Rang dans la liste, moins de `drone_count`. Relire après chaque `done`.
+    pub workshop_drone:
+        unsafe extern "C" fn(w: *const DsWorkshop, index: u32, out: *mut DsWorkshopDrone) -> i32,
+    /// `slot` : `DS_WORKSHOP_PROP`, `MOTOR` ou `BATTERY`. Ne change plus après l'ouverture.
+    pub workshop_part: unsafe extern "C" fn(
+        w: *const DsWorkshop,
+        slot: u32,
+        index: u32,
+        out: *mut DsWorkshopPart,
+    ) -> i32,
+    /// Essai à blanc de ces trois pièces sur ce drone : devient le brouillon, rien n'est écrit.
+    pub workshop_try:
+        unsafe extern "C" fn(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32,
+    /// `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
+    pub workshop_do: unsafe extern "C" fn(w: *mut DsWorkshop, action: u32) -> i32,
+    /// Abandonne le brouillon. NULL accepté. Attend la demande en cours : pour ne rien figer,
+    /// demander `DS_WORKSHOP_STOP`, puis fermer quand `busy` vaut 0.
+    pub close_workshop: unsafe extern "C" fn(w: *mut DsWorkshop) -> i32,
+    /// `open_library`, plus les drones « local/nom » de l'atelier. `player` : le `data` de
+    /// `open_workshop`, ou NULL. `choose_vehicle` les relit, mais la liste date de l'ouverture :
+    /// rouvrir après l'atelier. Relit chaque drone : hors du fil du jeu s'il y en a beaucoup.
+    pub open_player_library: unsafe extern "C" fn(
+        base: *const c_char,
+        extensions: *const c_char,
+        player: *const c_char,
+        out: *mut *mut DsCatalog,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32,
+    /// Personne simulée de la leçon en cours : `center_m` est le point du sol où elle se tient,
+    /// celui d'où la leçon mesure ses distances. `DS_SHAPE_NONE` : la leçon n'en a pas. Elle n'a
+    /// ni corps ni choc dans la physique. Mêmes erreurs que `get_game_text`.
+    pub get_lesson_person: unsafe extern "C" fn(s: *mut DsSession, out: *mut DsLessonZone) -> i32,
+    /// Duel en cours ou fini. `DS_ERROR_STATE` hors d'un duel, ou avant `start`. Suit `poll_events`,
+    /// au rythme qu'on veut : les touches se jugent à chaque pas du vol, pas ici.
+    pub get_duel: unsafe extern "C" fn(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32,
 }
 
 static API: DsApi = DsApi {
@@ -473,6 +542,9 @@ static API: DsApi = DsApi {
     set_damage,
     repair,
     get_damage,
+    mend,
+    upright,
+    get_damage_text,
     get_vehicle,
     open_catalog,
     catalog_view,
@@ -527,6 +599,16 @@ static API: DsApi = DsApi {
     reset_world_settings,
     rivals_fly,
     package_roofs,
+    open_workshop,
+    workshop_view,
+    workshop_drone,
+    workshop_part,
+    workshop_try,
+    workshop_do,
+    close_workshop,
+    open_player_library,
+    get_lesson_person,
+    get_duel,
 };
 
 /// Table des fonctions, valable tant que la bibliothèque est chargée. NULL si la version
@@ -865,7 +947,11 @@ unsafe extern "C" fn mode_info(
     unsafe {
         answer(out, error, error_len, || {
             let (c, id) = wanted(c, id)?;
-            Ok((records::info(&c.play(id)?), String::new()))
+            let info = match c.duel(id)? {
+                Some(mode) => records::duel_info(&mode),
+                None => records::info(&c.play(id)?),
+            };
+            Ok((info, String::new()))
         })
     }
 }
@@ -901,6 +987,11 @@ unsafe extern "C" fn get_lesson_zone(s: *mut DsSession, out: *mut DsLessonZone) 
     unsafe { with(s, 0, |s| put(out, s.lesson_zone()?)) }
 }
 
+unsafe extern "C" fn get_lesson_person(s: *mut DsSession, out: *mut DsLessonZone) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.lesson_person()?)) }
+}
+
 /// Clé d'un appareil ; NULL ou vide : aucune.
 ///
 /// # Safety
@@ -932,7 +1023,7 @@ unsafe extern "C" fn open_controls(
 }
 
 /// # Safety
-/// `c` est nul, ou vient de `open_controls` ou de `open_tuner`.
+/// `c` est nul, ou vient de `open_controls`, de `open_tuner` ou de `open_workshop`.
 unsafe fn control<T>(c: *const T, f: impl FnOnce(&T) -> Result<(), Failure>) -> i32 {
     // SAFETY: contrat de la fonction.
     let Some(c) = (unsafe { c.as_ref() }) else {
@@ -1022,6 +1113,75 @@ unsafe extern "C" fn close_tuner(t: *mut DsTuner) -> i32 {
     DS_OK
 }
 
+unsafe extern "C" fn open_workshop(
+    data: *const c_char,
+    headless: *const c_char,
+    betaflight: *const c_char,
+    out: *mut *mut DsWorkshop,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        open(out, error, error_len, || {
+            let programs = Programs {
+                headless: path(headless)?,
+                betaflight: path(betaflight)?,
+            };
+            DsWorkshop::open(&profiles(data)?, programs)
+        })
+    }
+}
+
+unsafe extern "C" fn workshop_view(w: *const DsWorkshop, out: *mut DsWorkshopView) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.view())) }
+}
+
+unsafe extern "C" fn workshop_drone(
+    w: *const DsWorkshop,
+    index: u32,
+    out: *mut DsWorkshopDrone,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.drone(index)?)) }
+}
+
+unsafe extern "C" fn workshop_part(
+    w: *const DsWorkshop,
+    slot: u32,
+    index: u32,
+    out: *mut DsWorkshopPart,
+) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| put(out, w.part(slot, index)?)) }
+}
+
+unsafe extern "C" fn workshop_try(w: *mut DsWorkshop, drone: u32, parts: *const [u32; 3]) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        control(w, |w| {
+            let parts = parts
+                .as_ref()
+                .ok_or(Failure::Argument("Pièces manquantes"))?;
+            w.attempt(drone, *parts)
+        })
+    }
+}
+
+unsafe extern "C" fn workshop_do(w: *mut DsWorkshop, action: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { control(w, |w| w.act(action)) }
+}
+
+unsafe extern "C" fn close_workshop(w: *mut DsWorkshop) -> i32 {
+    if !w.is_null() {
+        // SAFETY: vient de `open_workshop`, et l'appelant ne s'en sert plus.
+        drop(unsafe { Box::from_raw(w) });
+    }
+    DS_OK
+}
+
 unsafe extern "C" fn tuning_preset(rates_type: u32, preset: u32, out: *mut DsTuning) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe {
@@ -1102,6 +1262,7 @@ unsafe extern "C" fn add_opponent(
                 workdir: path(o.workdir)?,
                 seed: o.seed,
                 level: o.level,
+                cone: o.cone,
             };
             s.add_opponent(c, choice)
         })
@@ -1121,6 +1282,11 @@ unsafe extern "C" fn get_world(s: *mut DsSession, out: *mut DsWorld) -> i32 {
 unsafe extern "C" fn get_race(s: *mut DsSession, delay_s: f64, out: *mut DsRace) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, 0, |s| put(out, s.race(delay_s)?)) }
+}
+
+unsafe extern "C" fn get_duel(s: *mut DsSession, delay_s: f64, out: *mut DsDuel) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, 0, |s| put(out, s.duel(delay_s)?)) }
 }
 
 unsafe extern "C" fn game_command(s: *mut DsSession, command: u32) -> i32 {
@@ -1237,7 +1403,11 @@ unsafe extern "C" fn open_catalog(
     error_len: usize,
 ) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { open(out, error, error_len, || DsCatalog::open(&path(dir)?, None)) }
+    unsafe {
+        open(out, error, error_len, || {
+            DsCatalog::open(&path(dir)?, None, None)
+        })
+    }
 }
 
 unsafe extern "C" fn open_library(
@@ -1247,11 +1417,23 @@ unsafe extern "C" fn open_library(
     error: *mut c_char,
     error_len: usize,
 ) -> i32 {
-    // SAFETY: contrat de l'API ; nul accepté pour `extensions`.
+    // SAFETY: contrat de l'API.
+    unsafe { open_player_library(base, extensions, std::ptr::null(), out, error, error_len) }
+}
+
+unsafe extern "C" fn open_player_library(
+    base: *const c_char,
+    extensions: *const c_char,
+    player: *const c_char,
+    out: *mut *mut DsCatalog,
+    error: *mut c_char,
+    error_len: usize,
+) -> i32 {
+    // SAFETY: contrat de l'API ; nul accepté pour `extensions` et `player`.
     unsafe {
         open(out, error, error_len, || {
-            let root = path(extensions).ok();
-            DsCatalog::open(&path(base)?, root.as_deref())
+            let (root, player) = (path(extensions).ok(), path(player).ok());
+            DsCatalog::open(&path(base)?, root.as_deref(), player.as_deref())
         })
     }
 }
@@ -1567,7 +1749,7 @@ unsafe extern "C" fn set_paused(s: *mut DsSession, paused: u32) -> i32 {
 
 unsafe extern "C" fn reset(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, DsSession::reset) }
+    unsafe { with(s, seat, DsSession::restart) }
 }
 
 unsafe extern "C" fn set_damage(s: *mut DsSession, level: u32) -> i32 {
@@ -1585,6 +1767,25 @@ unsafe extern "C" fn get_damage(s: *mut DsSession, seat: u32, out: *mut DsDamage
     unsafe { with(s, seat, |s| put(out, s.damage()?)) }
 }
 
+unsafe extern "C" fn mend(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.mend()) }
+}
+
+unsafe extern "C" fn upright(s: *mut DsSession, seat: u32) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe { with(s, seat, |s| s.upright()) }
+}
+
+unsafe extern "C" fn get_damage_text(s: *mut DsSession, seat: u32, out: *mut DsText) -> i32 {
+    // SAFETY: contrat de l'API.
+    unsafe {
+        with(s, seat, |s| {
+            put(out, session::both(&damage::state(&s.damage()?)))
+        })
+    }
+}
+
 unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehicle) -> i32 {
     // SAFETY: contrat de l'API.
     unsafe { with(s, seat, |s| put(out, s.vehicle()?)) }
@@ -1592,7 +1793,7 @@ unsafe extern "C" fn get_vehicle(s: *mut DsSession, seat: u32, out: *mut DsVehic
 
 unsafe extern "C" fn relaunch(s: *mut DsSession, seat: u32) -> i32 {
     // SAFETY: contrat de l'API.
-    unsafe { with(s, seat, |s| s.order(|f| f.relaunch())) }
+    unsafe { with(s, seat, DsSession::relaunch) }
 }
 
 unsafe extern "C" fn sample(

@@ -7,6 +7,7 @@
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
@@ -61,18 +62,17 @@ bool DroneSim::HasFog(const DsWeather& Weather)
 	return Weather.visibility_m < ClearMetres && CVarFog.GetValueOnGameThread();
 }
 
-FString DroneSim::WindText(const DsWeather& Weather)
+FString DroneSim::WindText(const DsWeather& Weather, bool bEnglish)
 {
 	if (Weather.gust_mps <= 0)
 	{
-		return TEXT("Aucun vent");
+		return Said(TEXT("meteo.aucun_vent"), bEnglish);
 	}
-	static const TCHAR* From[] = { TEXT("du nord"), TEXT("du nord-nord-est"), TEXT("du nord-est"), TEXT("de l'est-nord-est"),
-		TEXT("de l'est"), TEXT("de l'est-sud-est"), TEXT("du sud-est"), TEXT("du sud-sud-est"),
-		TEXT("du sud"), TEXT("du sud-sud-ouest"), TEXT("du sud-ouest"), TEXT("de l'ouest-sud-ouest"),
-		TEXT("de l'ouest"), TEXT("de l'ouest-nord-ouest"), TEXT("du nord-ouest"), TEXT("du nord-nord-ouest") };
+	static const TCHAR* const From[] = { TEXT("vent.n"), TEXT("vent.nne"), TEXT("vent.ne"), TEXT("vent.ene"), TEXT("vent.e"), TEXT("vent.ese"), TEXT("vent.se"), TEXT("vent.sse"),
+		TEXT("vent.s"), TEXT("vent.sso"), TEXT("vent.so"), TEXT("vent.oso"), TEXT("vent.o"), TEXT("vent.ono"), TEXT("vent.no"), TEXT("vent.nno") };
 	const int32 Rank = ((FMath::RoundToInt32(Weather.wind_from_deg / 22.5) % 16) + 16) % 16;
-	return FString::Printf(TEXT("Vent supposé : %.0f m/s %s, rafales vers %.0f, à 10 m"), Weather.wind_mps, From[Rank], Weather.gust_mps);
+	return Said(TEXT("meteo.vent"), bEnglish,
+		{ { TEXT("vent"), FString::Printf(TEXT("%.0f"), Weather.wind_mps) }, { TEXT("direction"), Said(From[Rank], bEnglish) }, { TEXT("rafale"), FString::Printf(TEXT("%.0f"), Weather.gust_mps) } });
 }
 
 ADroneWeather::ADroneWeather()

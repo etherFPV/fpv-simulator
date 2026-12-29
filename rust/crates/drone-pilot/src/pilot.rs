@@ -1,6 +1,8 @@
 //! Pilote automatique simple, pour les vols scriptés : il ne fait que bouger les manches.
+use crate::aim::Gaze;
 use crate::hover::{Hover, Throttle};
 use crate::rates::Rates;
+use crate::sight::Seen;
 use crate::track::Track;
 use drone_runtime::{ARM_CHANNEL, Device, Phase, RcSource, RcView};
 use glam::{DVec3, dvec3};
@@ -39,6 +41,19 @@ pub enum Order {
     /// Suivre le tracé à cette allure, depuis ce point quand la poursuite commence : distance
     /// depuis le début du tracé.
     Pursue { pace: f64, from_m: f64 },
+    /// Viser cette cible en restant à cette distance, jamais plus bas que `floor_m`, en mode Acro.
+    /// Voir [`Pilot::with_gaze`].
+    Aim {
+        seen: Seen,
+        range_m: f64,
+        floor_m: f64,
+    },
+    /// Aller à ce point en regardant ailleurs, en mode Acro. Voir [`Pilot::with_gaze`].
+    Go {
+        to: DVec3,
+        pace_mps: f64,
+        look: DVec3,
+    },
     /// Mode Acro : manches de −1 à 1 (roulis à droite, tangage avant, lacet à droite), gaz de 0 à 1.
     Acro { sticks: [f64; 3], throttle: f64 },
     /// Radio débranchée.
@@ -69,6 +84,7 @@ pub struct Pilot {
     rates: Rates,
     gravity: f64,
     device: Device,
+    gaze: Option<Gaze>,
 }
 
 impl Orders {
@@ -99,6 +115,7 @@ impl Orders {
             rates,
             gravity,
             device,
+            gaze: None,
         }
     }
 }
@@ -120,6 +137,9 @@ impl RcSource for Pilot {
             Order::Unplugged => return None,
             Order::Disarmed => {
                 self.trim = 0.0;
+                if let Some(gaze) = &mut self.gaze {
+                    gaze.rest();
+                }
                 self.lift_trim = 0.0;
                 self.against = DVec3::ZERO;
                 self.push_back = DVec3::ZERO;
@@ -152,6 +172,22 @@ impl RcSource for Pilot {
                 (std::array::from_fn(pick), throttle)
             }
             Order::Follow => self.track.steer(view.state),
+            Order::Aim { .. } | Order::Go { .. } if self.gaze.is_none() => ([0.0; 3], 0.0),
+            Order::Aim {
+                seen,
+                range_m,
+                floor_m,
+            } => {
+                let gaze = self.gaze.as_mut().expect("contrôlé au-dessus");
+                if !matches!(before, Order::Aim { .. }) {
+                    gaze.look_again();
+                }
+                gaze.steer(view.state, view.time_s, &seen, range_m, floor_m)
+            }
+            Order::Go { to, pace_mps, look } => {
+                let gaze = self.gaze.as_mut().expect("contrôlé au-dessus");
+                gaze.go(view.state, to, pace_mps, look)
+            }
             Order::FollowAside(shift) => {
                 let mut state = *view.state;
                 state.position -= shift;
@@ -179,6 +215,12 @@ impl RcSource for Pilot {
 }
 
 impl Pilot {
+    /// Sait aussi viser.
+    pub fn with_gaze(mut self, gaze: Gaze) -> Self {
+        self.gaze = Some(gaze);
+        self
+    }
+
     /// Manches qui donnent cette inclinaison, à droite puis en avant, en degrés.
     fn lean(&self, degrees: [f64; 2]) -> [f64; 3] {
         let stick = |axis: usize| {

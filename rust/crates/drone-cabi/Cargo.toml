@@ -26,8 +26,10 @@ drone-power.workspace = true
 drone-radio.workspace = true
 drone-rules.workspace = true
 drone-runtime.workspace = true
+drone-spec.workspace = true
 dscol.workspace = true
 glam.workspace = true
+hangar-core.workspace = true
 map-format.workspace = true
 weather.workspace = true
 

@@ -11,13 +11,15 @@ const WORLD_ID: [u8; 32] = [7; 32];
 const WORLD: World = World::flat(0.0);
 const STEPS: u32 = 900;
 
-/// Version majeure de la physique, puis empreinte de l'état à la fin du vol. Calculée le
-/// 27/12/2026 avec le code d'avant la météo (`main`, a68b8fb), puis retrouvée avec elle.
+/// Version majeure de la physique, puis empreinte de l'état à la fin du vol. Version 1 :
+/// `f23242bd77886096991d6da0465049e9`, calculée le 27/12/2026 avec le code d'avant la météo
+/// (`main`, a68b8fb). Version 2, le 28/12/2026 : une commande nulle laisse l'hélice en roue
+/// libre (l'ESC ne freine plus à l'arrêt), donc ce vol, moteurs coupés à 0,5 s, finit ailleurs.
 ///
 /// Un autre vol est voulu ? Augmenter la version **majeure** (règle dans `drone-core/src/lib.rs`),
 /// puis lancer `cargo test -p drone-runtime --test frozen` et recopier ici ce qu'il affiche. Un
 /// ajout neutre ne change pas l'empreinte.
-const FROZEN: (&str, &str) = ("1", "f23242bd77886096991d6da0465049e9");
+const FROZEN: (&str, &str) = ("2", "59755a4f4411d841e035bf7467e3ebee");
 
 fn config() -> SimConfig {
     let text = include_str!("../../drone-core/tests/reference.toml");
@@ -87,12 +89,14 @@ fn a_flight_without_weather_is_frozen() {
     check(s);
 }
 
-/// Journal écrit avant la météo, le même vol : il se lit toujours et redonne le même état.
+/// Journal écrit avant la météo, le même vol : il se lit toujours. Rejoué par la physique
+/// d'aujourd'hui, il redonne le vol d'aujourd'hui, et non celui de la version 1.
 #[test]
 fn an_old_journal_still_replays() {
     let bytes = include_bytes!("avant-meteo.dsvol");
     let mut replay = Replay::new(bytes, WORLD, WORLD_ID).unwrap();
     assert_eq!(replay.run_to_end().unwrap(), u64::from(STEPS));
+    assert_eq!(replay.sim().laser(), &[0; 4]);
     assert!(replay.sim().weather().is_none());
     check(replay.sim().state());
 }

@@ -16,6 +16,7 @@
 #include "DroneNight.h"
 #include "DroneSimConvert.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTexts.h"
 #include "DroneSound.h"
 #include "DroneTestOptions.h"
 #include "DroneWeather.h"
@@ -209,6 +210,13 @@ void ADronePawn::Tick(float DeltaSeconds)
 			}
 			LessonZone->Follow(Sim->GetLesson(), Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 		}
+		if (Sim->GetDuel())
+		{
+			// Le viseur est l'axe de la caméra : inclinaison et champ imposés, mêmes valeurs que l'arbitre.
+			const DsVehicle& V = Sim->GetVehicle();
+			Camera->SetRelativeRotation(FRotator(FMath::RadiansToDegrees(V.camera_tilt_rad), 0, 0));
+			Camera->SetFieldOfView(FMath::RadiansToDegrees(V.camera_fov_rad));
+		}
 		ShowRivals(*Sim, Camera->GetComponentLocation(), DroneSim::CmPerPixel(*Camera));
 	}
 }
@@ -249,6 +257,15 @@ void ADronePawn::ReadKeyboard(UDroneSimSubsystem& Sim, float DeltaSeconds)
 	if (Player->WasInputKeyJustPressed(EKeys::BackSpace))
 	{
 		Respawn(Sim);
+	}
+	// Après une chute : T, le pilote va retourner son drone ; R, il change les hélices et remet la batterie.
+	if (Player->WasInputKeyJustPressed(EKeys::T))
+	{
+		static_cast<IDroneSimFlight&>(Sim).TurnDroneOver();
+	}
+	if (Player->WasInputKeyJustPressed(EKeys::R))
+	{
+		static_cast<IDroneSimFlight&>(Sim).RepairOnSite();
 	}
 	// Avec les menus, P ouvre celui de la pause, comme Échap.
 	if (!Sim.IsMenu() && Player->WasInputKeyJustPressed(EKeys::P))
@@ -310,6 +327,53 @@ void ADronePawn::FollowRoute(const DsSeatState& S, double& Roll, double& Pitch, 
 	Roll = -Lean(Left);
 }
 
+bool ADronePawn::PlayRecover(UDroneSimSubsystem& Sim)
+{
+	const double Now = FPlatformTime::Seconds();
+	const DsSeatState& S = Sim.GetState();
+	IDroneSimFlight& Flight = Sim;
+	FString Capture;
+	DRONE_TEST_VALUE("DroneCapture=", Capture);
+	auto Tell = [&](const TCHAR* Step)
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_REPRISE etape=%s z=%.2f haut_z=%.2f arme=%u retourner=%d reparer=%d reapparitions=%d etat=%s"), Step, S.position_m[2], GetActorUpVector().Z, S.armed,
+			Flight.CanTurnDroneOver(), Flight.CanRepairOnSite(), Sim.GetRespawns(), *Sim.GetDamageText());
+		if (!Capture.IsEmpty())
+		{
+			FScreenshotRequest::RequestScreenshot(Capture.Replace(TEXT(".png"), *FString::Printf(TEXT("-%s.png"), Step)), true, false);
+		}
+	};
+	const double Speed = FVector(S.velocity_mps[0], S.velocity_mps[1], S.velocity_mps[2]).Size();
+	if (Recover == ERecover::Fly && bWallHit && S.position_m[2] < DemoGround + 0.3 && Speed < 0.05)
+	{
+		// Le pilote voit son drone au sol : il désarme.
+		Recover = ERecover::Down;
+		RecoverTime = Now;
+	}
+	else if (Recover == ERecover::Down && Now - RecoverTime > 2)
+	{
+		// Ce que font les deux lignes du menu de pause.
+		Tell(TEXT("tombe"));
+		Flight.TurnDroneOver();
+		Flight.RepairOnSite();
+		Recover = ERecover::Asked;
+		RecoverTime = Now;
+	}
+	else if (Recover == ERecover::Asked && Now - RecoverTime > 3)
+	{
+		Tell(TEXT("repare"));
+		Recover = ERecover::Up;
+		RecoverTime = Now;
+	}
+	else if (Recover == ERecover::Up && Now - RecoverTime > 5)
+	{
+		Tell(TEXT("reparti"));
+		Recover = ERecover::Flown;
+		FPlatformMisc::RequestExit(false);
+	}
+	return Recover == ERecover::Fly || Recover == ERecover::Up || Recover == ERecover::Flown;
+}
+
 bool ADronePawn::PlayRestart(UDroneSimSubsystem& Sim)
 {
 	const double Now = FPlatformTime::Seconds();
@@ -319,6 +383,15 @@ bool ADronePawn::PlayRestart(UDroneSimSubsystem& Sim)
 		Restart = ERestart::Down;
 		RestartTime = Now;
 		RestartsBefore = Sim.GetRespawns();
+	}
+	else if (Restart == ERestart::Down && !bAskedBack && Sim.GetRespawns() == RestartsBefore && Now - RestartTime > 3)
+	{
+		// Dégâts actifs : l'interrupteur baissé ne ramène plus le drone, il reste où il est tombé.
+		// Revenir au départ est le choix du pilote : le bouton « Réapparaître ».
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_SUR_PLACE secondes=%.1f reapparitions=%d z=%.2f"), Now - RestartTime, Sim.GetRespawns() - RestartsBefore, S.position_m[2]);
+		bAskedBack = true;
+		RestartTime = Now;
+		Sim.Respawn();
 	}
 	else if (Restart == ERestart::Down && Sim.GetRespawns() > RestartsBefore && Sim.GetGame() && Sim.GetGame()->ready)
 	{
@@ -388,6 +461,11 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	{
 		return;
 	}
+	if (const DsDuel* Duel = Sim.GetDuel())
+	{
+		PlayDuel(Sim, *Duel);
+		return;
+	}
 	const DsSeatState& S = Sim.GetState();
 	// Contre l'ordinateur, armer avant le signal est un faux départ ; et le classement n'est définitif qu'à la fin de la course.
 	const DsRace* Race = Sim.GetRace();
@@ -419,7 +497,13 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 	const uint16 Gas = bClimb ? uint16(FMath::Clamp(1270 + DemoTrim + 120 * Climb + Shake, 1050, 1600)) : 1000;
 	static const bool bRestart = DRONE_TEST_FLAG("DroneRecommencer");
 	const bool bLowered = bLesson && (LessonDemo == ELessonDemo::Back || LessonDemo == ELessonDemo::Advice);
-	const bool bSwitch = DemoTime > 0 && !bLowered && (!bRestart || PlayRestart(Sim));
+	static const bool bRecover = DRONE_TEST_FLAG("DroneReprise");
+	const bool bSwitch = DemoTime > 0 && !bLowered && (!bRestart || PlayRestart(Sim)) && (!bRecover || PlayRecover(Sim));
+	if (Recover != ERecover::Fly)
+	{
+		// Après la chute, le pilote ne pousse plus vers le mur : il remonte droit.
+		Roll = Pitch = 0;
+	}
 	uint16 Channels[16] = { Stick(Roll), Stick(Pitch), Restart == ERestart::Fly ? Gas : uint16(1000), 1500, uint16(bSwitch ? 2000 : 1000), 2000,
 		1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000 };
 	if (bLesson)
@@ -483,7 +567,7 @@ void ADronePawn::FlyDemo(UDroneSimSubsystem& Sim)
 		// Option de mise au point : secondes de vol après le premier choc.
 		double After = 1;
 		DRONE_TEST_VALUE("DroneApresChoc=", After);
-		DemoEnd = Elapsed + (bRestart ? 15 : After);
+		DemoEnd = Elapsed + (bRestart ? 15 : bRecover ? 60 : After);
 	}
 	if (bWallHit)
 	{
@@ -549,9 +633,31 @@ void ADroneOsd::DrawHUD()
 	{
 		return;
 	}
+	// Petit drone armé sur le dos : les règles viennent de dire la même phrase, une fois suffit.
+	if (!Sim->GetDamageText().IsEmpty() && Sim->GetDamageText() != Message)
+	{
+		// Sous le dernier message, qui ne le cache pas. Le geste vient d'abord ; la liste des dégâts,
+		// longue, passe à la ligne entre deux mots au lieu de sortir de l'écran.
+		TArray<FString> Words;
+		Sim->GetDamageText().ParseIntoArray(Words, TEXT(" "));
+		float Y = Sim->IsLesson() ? 0.68f : 0.31f;
+		FString Line;
+		for (const FString& Word : Words)
+		{
+			if (Line.Len() + Word.Len() > 60)
+			{
+				Write(Line, 0.5f, Y, FColor::Orange);
+				Y += 0.05f;
+				Line.Reset();
+			}
+			Line += (Line.IsEmpty() ? TEXT("") : TEXT(" ")) + Word;
+		}
+		Write(Line, 0.5f, Y, FColor::Orange);
+	}
 	const DsSeatState& S = Sim->GetState();
 	const FDroneOsdOptions& Osd = Sim->GetOptions().Osd;
 	auto Shows = [&](EDroneOsdItem Item) { return DroneSim::OsdShows(Item, Osd); };
+	auto Said = [bEnglish = Sim->GetFlightView().bEnglish](const TCHAR* Key, const DroneSim::FTextValues& Values = {}) { return DroneSim::Said(Key, bEnglish, Values); };
 	const bool bMetres = Osd.Speed == 2;
 	const TCHAR* const Unit = bMetres ? TEXT("m/s") : TEXT("km/h");
 	const double PerMetre = bMetres ? 1 : 3.6;
@@ -564,7 +670,9 @@ void ADroneOsd::DrawHUD()
 	const DsGameState* Game = Sim->GetGame();
 	const bool bRace = Game && (Game->kind == DS_MODE_RACE || Game->kind == DS_MODE_VERSUS);
 	const int32 Flown = Game ? int32(Game->flight_s) : 0;
-	if (Shows(EDroneOsdItem::Clock))
+	const DsDuel* Duel = Sim->GetDuel();
+	// En duel, seul le temps du duel est montré.
+	if (Shows(EDroneOsdItem::Clock) && !Duel)
 	{
 		Write(FString::Printf(TEXT("%02d:%02d"), Flown / 60, Flown % 60), 0.95f, 0.05f);
 	}
@@ -576,6 +684,10 @@ void ADroneOsd::DrawHUD()
 			DrawVersus(*Sim, *Versus);
 		}
 	}
+	else if (Duel)
+	{
+		DrawDuel(*Sim, *Duel);
+	}
 	else if (Sim->IsLesson())
 	{
 		DrawLesson(*Sim, *Game);
@@ -584,20 +696,23 @@ void ADroneOsd::DrawHUD()
 	{
 		if (Shows(EDroneOsdItem::Speed))
 		{
-			Write(FString::Printf(TEXT("Vitesse max %.0f %s"), PerMetre * Game->max_speed_mps, Unit), 0.05f, 0.05f);
+			Write(Said(TEXT("vol.vitesse_max"), { { TEXT("vitesse"), FString::Printf(TEXT("%.0f"), PerMetre * Game->max_speed_mps) }, { TEXT("unite"), Unit } }), 0.05f, 0.05f);
 		}
 		if (Shows(EDroneOsdItem::Laps))
 		{
-			Write(FString::Printf(TEXT("Portiques %d"), Sim->GetGates()), 0.05f, 0.11f);
+			Write(Said(TEXT("vol.portiques"), { { TEXT("nombre"), FString::FromInt(Sim->GetGates()) } }), 0.05f, 0.11f);
 		}
 	}
 	// Dans l'ordre de EDroneAlert. Betaflight et la batterie ne sont connus qu'une fois lancés.
-	static const TCHAR* Alerts[] = { TEXT(""), TEXT("BORD DE LA CARTE"), TEXT("BATTERIE FAIBLE"), TEXT("POSEZ-VOUS"), TEXT("BATTERIE VIDE"), TEXT("HORS DE LA CARTE"), TEXT("BETAFLIGHT NE RÉPOND PLUS") };
+	static const TCHAR* const Alerts[] = { nullptr, TEXT("alerte.bord"), TEXT("alerte.batterie_faible"), TEXT("alerte.poser"), TEXT("alerte.batterie_vide"), TEXT("alerte.dehors"), TEXT("alerte.betaflight") };
 	const EDroneAlert Alert = DroneSim::WorstAlert(S.running && S.phase == DS_PHASE_FROZEN, S.running ? S.battery_alert : 0, Game ? Game->place : DS_PLACE_INSIDE);
-	Write(Alerts[(int32)Alert], 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
+	if (const TCHAR* Key = Alerts[(int32)Alert])
+	{
+		Write(Said(Key), 0.5f, 0.42f, Alert == EDroneAlert::Edge ? FColor::Yellow : FColor::Red);
+	}
 	if (Alert == EDroneAlert::Outside)
 	{
-		Write(TEXT("Baisse l'interrupteur d'armement : retour au départ"), 0.5f, 0.48f, FColor::Yellow);
+		Write(Said(TEXT("geste.retour")), 0.5f, 0.48f, FColor::Yellow);
 	}
 	// Le menu de pause dit la même chose, au même endroit.
 	if (!Sim->IsMenu() || !Sim->IsPaused() || Sim->IsResuming())
@@ -609,7 +724,7 @@ void ADroneOsd::DrawHUD()
 		Write(Sim->GetWeatherText(), 0.5f, 0.10f);
 		if (Sim->GetWind().Size() > 0)
 		{
-			Write(Sim->HasWallWind() ? TEXT("Le vent suit les murs et les arbres, effet supposé") : TEXT("Murs et arbres n'abritent pas du vent sur cette carte"), 0.5f, 0.15f);
+			Write(Said(Sim->HasWallWind() ? TEXT("meteo.murs") : TEXT("meteo.sans_abri")), 0.5f, 0.15f);
 		}
 		Write(Sim->GetFallText(), 0.5f, 0.20f);
 	}
@@ -617,12 +732,15 @@ void ADroneOsd::DrawHUD()
 	{
 		return;
 	}
-	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("PAUSE")
-		: S.phase == DS_PHASE_FROZEN ? TEXT("")
-		: !S.has_report ? TEXT("DÉMARRAGE")
-		: S.armed ? TEXT("")
-		: Game && Game->ready ? TEXT("PRÊT") : TEXT("PAS PRÊT");
-	Write(Status, 0.5f, 0.75f);
+	const TCHAR* Status = S.phase == DS_PHASE_PAUSED ? TEXT("vol.pause")
+		: S.phase == DS_PHASE_FROZEN ? nullptr
+		: !S.has_report ? TEXT("vol.demarrage")
+		: S.armed ? nullptr
+		: Game && Game->ready ? TEXT("vol.pret") : TEXT("vol.pas_pret");
+	if (Status)
+	{
+		Write(Said(Status), 0.5f, 0.75f);
+	}
 	const FString Hint = Sim->GetStickHint();
 	Write(Hint, 0.5f, 0.35f, FColor::Yellow);
 	if (Hint != LoggedHint)
@@ -648,16 +766,19 @@ void ADroneOsd::DrawHUD()
 	}
 	if (S.has_report)
 	{
-		Write(FString::Printf(TEXT("%s   %s%s"), S.armed ? TEXT("ARMÉ") : TEXT("DÉSARMÉ"), S.angle_mode ? TEXT("ANGLE") : TEXT("ACRO"), Game && Game->assisted ? TEXT("   ASSISTÉ") : TEXT("")), 0.5f, 0.90f);
+		TArray<FString> Modes = { Said(S.armed ? TEXT("vol.arme") : TEXT("vol.desarme")), Said(S.angle_mode ? TEXT("vol.angle") : TEXT("vol.acro")) };
+		if (Game && Game->assisted)
+		{
+			Modes.Add(Said(TEXT("vol.assiste")));
+		}
+		Write(FString::Join(Modes, TEXT("   ")), 0.5f, 0.90f);
 		if (!S.armed && S.arming_blocks)
 		{
-			char Why[512] = {};
-			DroneSim::Api()->arming_reasons(S.arming_blocks, Why, sizeof(Why));
-			Write(UTF8_TO_TCHAR(Why), 0.5f, 0.81f);
+			Write(DroneSim::ArmingText(S.arming_blocks, Sim->GetFlightView().bEnglish), 0.5f, 0.81f);
 		}
 		else if (!S.armed && Game && !Game->ready && S.phase == DS_PHASE_FLYING)
 		{
-			Write(TEXT("Baisse l'interrupteur d'armement"), 0.5f, 0.81f);
+			Write(Said(TEXT("geste.baisser")), 0.5f, 0.81f);
 		}
 	}
 }

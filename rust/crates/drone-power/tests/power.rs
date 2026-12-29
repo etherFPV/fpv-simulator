@@ -22,6 +22,8 @@ fn brute(p: &DroneParams, b: &BatteryState, cmd: &[f64; 4], om: &[f64; 4]) -> Op
                 let m = &p.rotors[i].motor;
                 let e = om[i] / m.kv_rad_s_v;
                 let im = ((cmd[i] * v - e) / m.r_eff_ohm).clamp(-m.i_brake_max_a, m.i_drive_max_a);
+                // Commande nulle : roue libre.
+                let im = if cmd[i] > 0.0 { im } else { 0.0 };
                 (e + m.r_eff_ohm * im) * im
             })
             .sum();
@@ -235,4 +237,72 @@ fn a_propeller_never_creates_energy() {
         }
     }
     assert!(worst.0 <= 0.0, "{} W gagnés à {:?}", worst.0, worst.1);
+}
+
+/// Commande nulle (désarmé, batterie vide) : l'ESC ne freine pas, « Brake on stop » étant coupé
+/// par défaut. Une commande faible mais non nulle garde son freinage.
+#[test]
+fn a_zero_command_lets_the_motor_coast() {
+    let p = params();
+    let m = &p.rotors[0].motor;
+    assert_eq!(esc_current(m, 0.0, 24.0, 1063.0), 0.0);
+    assert_eq!(esc_current(m, 0.02, 24.0, 1063.0), -m.i_brake_max_a);
+}
+
+/// Au-dessus de zéro, le courant reste celui de la formule de la conception, au bit près : le
+/// vol armé, où Betaflight ne descend jamais sous le ralenti, ne change pas.
+#[test]
+fn any_command_above_zero_keeps_its_current() {
+    let p = params();
+    let m = &p.rotors[0].motor;
+    for k in 1..=2000 {
+        let (cmd, vb, w) = (
+            f64::from(k) / 2000.0,
+            16.0 + f64::from(k % 97) / 10.0,
+            f64::from(k * 7 % 3300),
+        );
+        let old =
+            ((cmd * vb - w / m.kv_rad_s_v) / m.r_eff_ohm).clamp(-m.i_brake_max_a, m.i_drive_max_a);
+        assert_eq!(
+            esc_current(m, cmd, vb, w).to_bits(),
+            old.to_bits(),
+            "{cmd} {vb} {w}"
+        );
+    }
+}
+
+/// Roue libre depuis le stationnaire : seuls le couple de l'hélice et les pertes à vide freinent.
+/// Comparé à une intégration très fine de la même équation, sans le schéma du noyau.
+#[test]
+fn a_coasting_propeller_stops_in_about_half_a_second() {
+    let p = params();
+    let r = &p.rotors[0];
+    let air = Air::default();
+    let start = 1063.0;
+    let fine = |seconds: f64| {
+        let (mut w, dt) = (start, 1e-6);
+        for _ in 0..(seconds / dt).round() as usize {
+            let torque =
+                loads(&r.prop, &air, w, [0.0; 3]).torque + r.motor.i0_a / r.motor.kv_rad_s_v;
+            w = (w - dt * torque / r.j_kg_m2).max(0.0);
+        }
+        w
+    };
+    let core = |seconds: f64| {
+        let (mut w, dt) = (start, 2.5e-4);
+        for _ in 0..(seconds / dt).round() as usize {
+            w = advance_omega(r, &air, w, esc_current(&r.motor, 0.0, 24.0, w), 0.0, dt);
+        }
+        w
+    };
+    for seconds in [0.05, 0.25, 0.5] {
+        let (a, b) = (core(seconds), fine(seconds));
+        println!("ROUE LIBRE {seconds} s : {a:.1} rad/s, calcul fin {b:.1}");
+        assert!(
+            (a - b).abs() < 0.005 * start,
+            "{seconds} s : {a} au lieu de {b}"
+        );
+    }
+    // Avec le freinage d'avant, l'hélice était arrêtée en 0,05 s.
+    assert!(core(0.05) > 0.75 * start && core(0.25) > 0.25 * start && core(1.0) == 0.0);
 }

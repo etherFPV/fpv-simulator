@@ -14,6 +14,8 @@ const BATTERY_REFUSED: [f64; 2] = [17.0, 45.0];
 const BATTERY_ODD: [f64; 2] = [21.0, 33.0];
 const MAX_OFFSET_M: f64 = 0.010;
 const MAX_MACH: f64 = 0.7;
+/// Mousse et sangle qui s'écrasent, formes arrondies. [Supposé]
+const MAX_OVERLAP_M: f64 = 0.002;
 /// Un moteur tourné sur son axe reste droit, aux arrondis près.
 const MAX_TILT_DEG: f64 = 0.01;
 
@@ -70,6 +72,40 @@ fn piece(placed: &Placed, part: &Part) -> Piece {
         pos_m: placed.pos_m,
         rot_deg: placed.rot_deg,
     }
+}
+
+/// Pose `new` à la place de `old` : une batterie garde sa face contre le châssis, sinon une plus
+/// haute s'y enfoncerait. Les autres pièces gardent leur centre.
+pub fn seat(placed: &mut Placed, old: &Part, new: &Part) {
+    if new.kind == Kind::Battery {
+        let half = |part| piece(placed, part).half_extent()[2];
+        let z = placed.pos_m[2];
+        let moved = z + (half(new) - half(old)) * z.signum();
+        // Au micron : aller et retour rendent la même place.
+        placed.pos_m[2] = (moved * 1e6).round() / 1e6;
+    }
+    placed.part = new.id.clone();
+}
+
+/// Ces deux pièces ne peuvent pas occuper la même place. Les hélices ont leurs contrôles.
+fn solid(frame: &Part, one: &Part, two: &Part) -> bool {
+    let inside = |kind| match kind {
+        // La forme du châssis enveloppe ses bras et l'électronique.
+        Kind::Battery | Kind::Payload => param(frame, "ducted").map_or(0.0, |q| q.v) == 0.0,
+        _ => false,
+    };
+    match (one.kind, two.kind) {
+        (Kind::Prop, _) | (_, Kind::Prop) => false,
+        (Kind::Frame, other) | (other, Kind::Frame) => inside(other),
+        _ => true,
+    }
+}
+
+/// De combien deux pièces se traversent, au plus court.
+fn overlap(one: &Piece, two: &Piece) -> f64 {
+    let (a, b) = (one.half_extent(), two.half_extent());
+    let depth = |k: usize| a[k] + b[k] - (one.pos_m[k] - two.pos_m[k]).abs();
+    depth(0).min(depth(1)).min(depth(2))
 }
 
 struct Disc<'a> {
@@ -140,7 +176,24 @@ fn refusals(a: &Assembly, p: &Physics, air: &Air) -> Result<Vec<Finding>, CalcEr
     }
     out.extend(worst(hits.into_iter()));
 
-    let mount = param(at(a, "frame").1, "mount_mm")?.v;
+    let frame = at(a, "frame").1;
+    let all: &Vec<_> = &a.placed().collect();
+    let pairs = (0..all.len()).flat_map(|i| (0..i).map(move |j| (all[i], all[j])));
+    let pairs = pairs.filter(|((_, one), (_, two))| solid(frame, one, two));
+    out.extend(worst(pairs.map(|(one, two)| {
+        let depth = overlap(&piece(one.0, one.1), &piece(two.0, two.1));
+        // La batterie d'abord : c'est elle qu'on change.
+        let slot = if two.1.kind == Kind::Battery {
+            two
+        } else {
+            one
+        };
+        let slot = &slot.0.slot;
+        let found = finding("PARTS_CROSS", slot, depth, MAX_OVERLAP_M);
+        (MAX_OVERLAP_M - depth, found)
+    })));
+
+    let mount = param(frame, "mount_mm")?.v;
     let cells = param(at(a, "battery").1, "cells")?.v;
     let (mut mounts, mut volts, mut tilts) = (vec![], vec![], vec![]);
     for corner in CORNERS {
@@ -252,14 +305,16 @@ fn suggest(
         "VOLTAGE" => &[Kind::Motor, Kind::Battery],
         "THRUST" | "HOVER" => &[Kind::Motor, Kind::Prop],
         "BATTERY_MASS" => &[Kind::Battery],
+        "PARTS_CROSS" if bad.slot == "battery" => &[Kind::Battery],
         _ => &[],
     };
     let id = ContentId::new("local/essai").expect("identifiant valide");
     let solves = |part: &&Part| {
         let mut sheet = a.sheet().clone();
         for p in &mut sheet.placed {
-            if p.part.kind() == part.kind {
-                p.part = part.id.clone();
+            let old = a.placed().map(|(_, o)| o).find(|o| o.id == p.part);
+            if let Some(old) = old.filter(|_| p.part.kind() == part.kind) {
+                seat(p, old, part);
             }
         }
         let find = |id: &PartId| {

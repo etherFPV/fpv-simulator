@@ -3,8 +3,9 @@ use crate::catalog::{DsCatalog, resolve};
 use crate::session::{Failure, both, build, check_drone, damage_level, text};
 use crate::types::*;
 use drone_core::Environment;
+use drone_rules::DuelMode;
 use drone_runtime::{
-    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times,
+    BestTimes, Choice, Device, Flight, FlightMode, Kind, Play, Text, Tries, best_times, body,
     has_other_map, progress,
 };
 use std::path::Path;
@@ -54,6 +55,10 @@ pub fn outlook(
                 DS_OBSTACLES_IGNORED
             },
             other_map: other_map.into(),
+            too_big: catalog
+                .race_limit_m(&map)
+                .is_some_and(|m| body(choice.params).radius_m > m)
+                .into(),
         })
     })?
 }
@@ -129,6 +134,21 @@ pub fn lesson(
     Ok((count(&tries), notes.join(" ; ")))
 }
 
+/// Il se vole sur sa carte, sans vent.
+pub fn duel_info(mode: &DuelMode) -> DsModeInfo {
+    DsModeInfo {
+        kind: DS_MODE_DUEL,
+        flight_mode: DS_WANTED_ANY,
+        needed: 0,
+        last: 0,
+        text: both(&Text::default()),
+        map: text(mode.map.as_str()),
+        drone: text(""),
+        weather: text(""),
+        prerequisite: text(""),
+    }
+}
+
 pub fn info(play: &Play) -> DsModeInfo {
     let any = text("");
     match play {
@@ -198,7 +218,7 @@ mod tests {
     #[test]
     fn records_are_asked_with_the_wind_of_the_map() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         for (map, weather, expected) in [
@@ -222,11 +242,37 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_map_made_for_a_small_drone_refuses_a_big_one() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
+            panic!("catalogue de base refusé")
+        };
+        for (map, drone, refused) in [
+            ("maison", "5inch-6s", true),
+            ("maison", "whoop-65-1s", false),
+            ("bando", "reference-5inch-6s", false),
+        ] {
+            let query = Query {
+                mode: b"contre-la-montre",
+                map: map.as_bytes(),
+                drone: drone.as_bytes(),
+                world: None,
+                weather: None,
+                seed: None,
+                shelter: 0.0,
+                damage: DS_DAMAGE_OFF,
+            };
+            let seen = outlook(&catalog, None, &query).ok().unwrap();
+            assert_eq!(seen.too_big, u32::from(refused), "{map}, {drone}");
+        }
+    }
+
     /// Le vent de la carte remplace l'abri demandé : il doit s'arrêter seul dans une maison.
     #[test]
     fn a_closed_room_has_no_wind_and_a_ruin_has_some() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         for (id, windy) in [("piece", false), ("bando", true)] {

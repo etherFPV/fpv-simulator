@@ -6,6 +6,7 @@
 #include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
+#include "DroneSimTexts.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -50,6 +51,18 @@ const FLook Looks[] = {
 	{ nullptr, FLinearColor(0.95f, 0.92f, 0.85f) },
 	{ TEXT("Brique"), FLinearColor(0.30f, 0.13f, 0.08f) },
 	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	// Roche, sable, glace : pas encore habillés.
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
+	{ TEXT("Filet"), FLinearColor(0.05f, 0.05f, 0.05f) },
+	// Suite solide d'un tronc, un rang par modèle d'arbre : en écorce si l'arbre n'est pas affiché.
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
+	{ TEXT("Bois"), FLinearColor(0.16f, 0.11f, 0.07f) },
 	// Rang que ce jeu ne connaît pas encore : gris neutre.
 	{ nullptr, FLinearColor(0.30f, 0.30f, 0.30f) },
 };
@@ -65,6 +78,9 @@ constexpr double EdgeNear = 200, EdgeMiddle = 4500, EdgeFar = 12000;
 const FLook ForestGround = { TEXT("SousBois"), FLinearColor(0.09f, 0.08f, 0.04f) };
 constexpr uint32 PlasterRank = 9;
 constexpr uint32 LampRank = 14;
+constexpr uint32 NetRank = 20;
+/** Premier des six rangs de troncs solides, dans l'ordre des modèles d'AddTrees : TREES dans map-core. */
+constexpr uint32 TopRank = 21;
 /** Au-delà, une ombre par lampe coûterait trop cher : lumières sans ombre. */
 constexpr int32 MaxShadowLamps = 2;
 /** Sans unité dans Unreal : réglée à l'œil, pour que les ombres se lisent. */
@@ -171,7 +187,8 @@ FDroneReadMap FDroneReadMap::Read(const FString& Choice, const DsCatalog* Catalo
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE lecture_ms=%.2f"), 1000 * (FPlatformTime::Seconds() - Start));
 	if (Code != DS_OK)
 	{
-		Out.Error = FString::Printf(TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+		UE_LOG(LogDroneSim, Warning, TEXT("Carte refusée : %s"), UTF8_TO_TCHAR(Why));
+		Out.Error = DroneSim::RefusalText(Code, TEXT("refus.carte"), DroneSim::IsEnglish(), DroneSim::FullId(Choice));
 	}
 	return Out;
 }
@@ -188,16 +205,25 @@ static double TopRadius(const TArray<FVector>& Points)
 	return Radius;
 }
 
-void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
+uint32 ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks, const TMap<uint32, TArray<FTransform>>& Tops)
 {
 	const double Start = FPlatformTime::Seconds();
 	static const TCHAR* Trees[][2] = {
 		{ TEXT("/Game/Decor/SM_Arbre_Frene1"), TEXT("/Game/Decor/SM_Ombre_Frene1") }, { TEXT("/Game/Decor/SM_Arbre_Frene2"), TEXT("/Game/Decor/SM_Ombre_Frene2") },
 		{ TEXT("/Game/Decor/SM_Arbre_Chene1"), TEXT("/Game/Decor/SM_Ombre_Chene1") }, { TEXT("/Game/Decor/SM_Arbre_Chene2"), TEXT("/Game/Decor/SM_Ombre_Chene2") },
 		{ TEXT("/Game/Decor/SM_Arbre_Tremble"), TEXT("/Game/Decor/SM_Ombre_Tremble") }, { TEXT("/Game/Decor/SM_Arbre_Pin"), TEXT("/Game/Decor/SM_Ombre_Pin") } };
+	static_assert(TopRank + UE_ARRAY_COUNT(Trees) + 1 == UE_ARRAY_COUNT(Looks));
 	TArray<FTransform> Places[UE_ARRAY_COUNT(Trees)];
+	for (const auto& [Kind, Spots] : Tops)
+	{
+		Places[Kind] = Spots;
+	}
 	for (const FTransform& Trunk : Trunks)
 	{
+		if (Tops.Num())
+		{
+			break;
+		}
 		// Tiré de sa place : le même arbre à chaque vol.
 		FRandomStream Luck(GetTypeHash(FIntPoint(FMath::RoundToInt32(Trunk.GetLocation().X), FMath::RoundToInt32(Trunk.GetLocation().Y))));
 		const int32 Kind = Luck.RandHelper(UE_ARRAY_COUNT(Trees));
@@ -205,6 +231,7 @@ void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
 	}
 	const int32 Detail = CVarTrees.GetValueOnGameThread();
 	int32 Shown = 0;
+	uint32 Kinds = 0;
 	for (int32 k = 0; k < UE_ARRAY_COUNT(Trees); ++k)
 	{
 		// L'arbre sans son ombre, puis l'ombre d'une forme simple qu'on ne voit pas : celle des feuilles coûte trop.
@@ -226,12 +253,14 @@ void ADroneGeneratedMap::AddTrees(const TArray<FTransform>& Trunks)
 			Component->AddInstances(Places[k], false, true);
 			Component->RegisterComponent();
 			Shown += i ? 0 : Places[k].Num();
+			Kinds |= 1u << k;
 		}
 	}
 	if (Trunks.Num())
 	{
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ARBRES troncs=%d arbres=%d detail=%d ms=%.1f"), Trunks.Num(), Shown, Detail, 1000 * (FPlatformTime::Seconds() - Start));
 	}
+	return Kinds;
 }
 
 static const TCHAR* EdgeCards[] = { TEXT("/Game/Decor/SM_Lisiere_Frene1"), TEXT("/Game/Decor/SM_Lisiere_Frene2"), TEXT("/Game/Decor/SM_Lisiere_Chene1"),
@@ -355,6 +384,9 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 		AddShape(Map.meshes[i], i);
 	}
 	TArray<FTransform> Trunks;
+	TMap<uint32, TArray<FTransform>> Tops;
+	auto TopOf = [](const DsMesh& Mesh) { return Mesh.material - TopRank; };
+	constexpr uint32 TopKinds = UE_ARRAY_COUNT(Looks) - 1 - TopRank;
 	for (uint32 i = 0; i < Map.instance_count; ++i)
 	{
 		const DsInstance& One = Map.instances[i];
@@ -362,6 +394,10 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 		Shapes[One.mesh]->AddInstance(Models[One.mesh] ? ModelPlace(Map.meshes[One.mesh].material) * Place : Place, true);
 		const FBox Box = FBox(Corners[One.mesh]).TransformBy(Place);
 		const DsMesh& Mesh = Map.meshes[One.mesh];
+		if (TopOf(Mesh) < TopKinds)
+		{
+			Tops.FindOrAdd(TopOf(Mesh)).Add(Place);
+		}
 		// Un tronc couché n'a pas de feuillage.
 		if (Mesh.material == BarkRank && Box.GetSize().Z > 3 * Box.GetSize().X)
 		{
@@ -385,7 +421,15 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	{
 		AddLamp(Point);
 	}
-	AddTrees(Trunks);
+	const uint32 Kinds = AddTrees(Trunks, Tops);
+	for (uint32 i = 0; i < Map.mesh_count; ++i)
+	{
+		// L'arbre montre le même bois. Sans lui, la forme reste visible : jamais d'obstacle invisible.
+		if (TopOf(Map.meshes[i]) < TopKinds && Kinds >> TopOf(Map.meshes[i]) & 1)
+		{
+			Shapes[i]->SetVisibility(false);
+		}
+	}
 	AddEdge(TEXT("Lisiere"), EdgeNear, EdgeMiddle);
 	AddCables(Map);
 	UE_LOG(LogDroneSim, Display, TEXT("Carte générée %s : %u maillages, %u objets, %u segments de câble, %u portiques, %d modèles, sol %s"), UTF8_TO_TCHAR(View.content_id), Map.mesh_count,
@@ -494,6 +538,8 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 	}
 	const bool bImage = Model || (!bTinted && Dress(*Component, Mesh.material, bManga, bForest));
 	bPlainGround &= Mesh.material != GroundRank || !bImage;
+	// Des fils de 3 mm : leur ombre ne se verrait pas, celle d'une plaque pleine assombrirait tout.
+	Component->SetCastShadow(Mesh.material != NetRank);
 	if (Model)
 	{
 		// Plus loin, ces objets font moins de dix pixels.

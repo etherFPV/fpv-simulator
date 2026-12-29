@@ -484,6 +484,33 @@ def lisiere(*noms):
         actifs.save_loaded_asset(forme)
 
 
+# Filet tendu : mailles de 5 cm en fil de 3 mm, cordes de 2 cm tous les 5 m [supposé]. Part de fil dans
+# chaque point de l'image, calculée exactement : ni scintillement ni moiré, de près comme de loin.
+MAILLES = """
+float libre = 1;
+float2 pas_fil[2] = { float2(.05, .003), float2(5, .02) };
+for (int k = 0; k < 2; k++) {
+  float2 p = UV / pas_fil[k].x, w = max(fwidth(p), 1e-4), a = p + w / 2, b = p - w / 2;
+  float n = pas_fil[k].x / pas_fil[k].y;
+  float2 part = (floor(a) + min(frac(a) * n, 1) - floor(b) - min(frac(b) * n, 1)) / (n * w);
+  libre *= (1 - part.x) * (1 - part.y);
+}
+return saturate(1 - libre);
+"""
+
+
+def filet():
+    m = Matiere("M_Filet")
+    for cle, valeur in (("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT), ("shading_model", unreal.MaterialShadingModel.MSM_UNLIT),
+                        ("used_with_instanced_static_meshes", True)):
+        m.actif.set_editor_property(cle, valeur)
+    mailles = m.code(MAILLES, 1, UV=m.noeud("TextureCoordinate"))
+    matiere = m.finir(EMISSIVE_COLOR=m.noeud("Constant", r=0.01), OPACITY=mailles)
+    mi = instance("Filet", matiere)
+    graphe.update_material_instance(mi)
+    actifs.save_loaded_asset(mi)
+
+
 # Ciels peints sur un grand dôme, sans soleil ni nuages calculés : `d` est la direction du regard, `h` sa
 # hauteur, `a` et `b` deux tailles de nuages. Le jeu coupe les nuages volumétriques.
 CIELS = {
@@ -666,6 +693,7 @@ une_fois(["M_Lisiere", "T_Lisiere", *(f"SM_Lisiere_{nom}" for nom in ARBRES)], [
 pluie()
 gouttes()
 portique()
+filet()
 plat = aplat(toutes)
 for nom, (peinture, dessous) in MANGA.items():
     mi = instance(nom, plat, f"{DOSSIER}/Manga")
@@ -685,4 +713,4 @@ for chemin in actifs.list_assets(DOSSIER):
         raise RuntimeError(f"matière sans modèle : {chemin}")
     if isinstance(forme, unreal.StaticMesh) and forme.get_editor_property("nanite_settings").get_editor_property("enabled"):
         raise RuntimeError(f"Nanite actif : {chemin}")
-unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Pluie", "Gouttes", "Portique", "Manga"]))
+unreal.log("DRONESIM_DECORS " + " ".join([*SURFACES, "SolLoin", "SousBoisLoin", *OBJETS, *CIELS, *ARBRES, "Pluie", "Gouttes", "Portique", "Filet", "Manga"]))

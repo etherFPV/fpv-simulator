@@ -11,14 +11,21 @@ macro_rules! public {
     };
 }
 
-const PARTS: [(&str, &str); 9] = public![
+const PARTS: [(&str, &str); 16] = public![
+    "generic-battery-1100.toml",
+    "generic-battery-1480.toml",
+    "generic-battery-2200.toml",
     "generic-battery.toml",
     "generic-camera.toml",
     "generic-esc.toml",
     "generic-fc.toml",
     "generic-frame.toml",
+    "generic-motor-1700.toml",
+    "generic-motor-2000.toml",
     "generic-motor.toml",
     "generic-payload.toml",
+    "generic-prop-94.toml",
+    "generic-prop-122.toml",
     "generic-prop.toml",
     "generic-receiver.toml",
 ];
@@ -71,11 +78,37 @@ impl Catalog {
                 Ok(text) => Part::from_toml(&text).map_err(|e| (e.what.clone(), why(&e))),
             };
             match part {
-                Ok(part) => all.add(part, Some(&file)).map_err(|e| bad(&file, &e))?,
-                Err(broken) => all.broken.push(broken),
+                Ok(part) => all.add_local(part, &file),
+                Err((id, why)) => {
+                    // Sans nom, la fiche ignorée ne bloque pas celle du programme.
+                    let own = |e: &Entry| e.file.is_none() && e.part.id.as_str() == id;
+                    let public = all.entries().any(own);
+                    all.broken
+                        .push((if public { String::new() } else { id }, why));
+                }
             }
         }
         Ok(all)
+    }
+
+    /// Même identifiant qu'une autre : celle du programme reste ; entre deux pièces de cette
+    /// machine, aucune ne sert. Dit dans [`Self::warnings`], sans toucher au reste.
+    fn add_local(&mut self, part: Part, file: &Path) {
+        let id = part.id.clone();
+        if self.broken(&id).is_some() {
+            return;
+        }
+        let Err(e) = self.add(part, Some(file)) else {
+            return;
+        };
+        let why = format!("{} : {e}", file.display());
+        let public = self.parts[&id].file.is_none();
+        // Sans nom, la fiche ignorée ne bloque pas celle du programme.
+        let blocked = if public { "" } else { id.as_str() };
+        self.broken.push((blocked.into(), why));
+        if !public {
+            self.parts.remove(&id);
+        }
     }
 
     /// Aucune pièce n'en cache une autre.

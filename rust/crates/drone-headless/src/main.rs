@@ -1,8 +1,10 @@
 //! Vols scriptés, mesures et étalonnage, sans affichage.
+mod aiming;
 mod chase;
 mod complete;
 mod contents;
 mod course;
+mod duel;
 mod extension;
 mod game;
 mod lesson;
@@ -18,7 +20,10 @@ use drone_bf_link::{Network, Priority, SitlPaths};
 use drone_core::World;
 use drone_course::Gate;
 use drone_params::DroneParams;
+use drone_pilot::aim::{Eyes, Gaze};
+use drone_pilot::hands::Hands;
 use drone_pilot::pilot::{Order, Orders};
+use drone_pilot::sight::Camera;
 use drone_pilot::track::Track;
 use drone_pilot::{hover, rates};
 use drone_runtime::{
@@ -58,6 +63,10 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          vole une leçon connue de src/lesson.rs, bien puis mal, et contrôle ce
                          qu'elle en dit ; --journal obligatoire
   mesure                 cadence de la boucle en stationnaire
+  viser CIBLE            duel : touche une cible calculée, « immobile », « ligne » ou « huit » ;
+                         --niveau debutant, moyen ou bon
+  duel REGLES.toml       duel laser entier contre un autre programme, sur la carte nommée par ces
+                         règles ; --niveau et --contre : debutant, moyen ou bon
   rejeu FICHIER          rejoue un journal et vérifie qu'il redonne le même vol
     --carte CARTE.json   sur cette carte ; sinon, sur un sol plat
   radio                  étalonne une radio ou une manette, pas à pas
@@ -81,6 +90,7 @@ drone-headless <commande> [options], depuis la racine du dépôt
                          être nouveau, pour ne jamais toucher à ceux d'un joueur (aucun)
   --niveau NOM           poursuite : facile, normal ou expert (normal) ; ou « places » : demande une
                          reprise à chaque place
+  --contre NOM           duel : niveau de l'adversaire (moyen)
   --jusqu-a PORTIQUE     parcours : s'arrête après ce passage
   --dans EXTENSION/CARTE parcours : vole dans le décor de cette carte publiée, même départ ; les
                          portiques sont comptés, sans cadre
@@ -92,7 +102,9 @@ drone-headless <commande> [options], depuis la racine du dépôt
   --reglages FICHIER     betaflight.txt du même dossier : à donner avec --drone
   --partie PARTIE        complet : plein ou faible, la batterie
   --rapport FICHIER      complet : report.json produit avec physics.toml
-  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs
+  --paquet DOSSIER       duel : un paquet `.dsmap` hors du catalogue, à la place de la carte du mode
+  --reseau isole         Betaflight dans un réseau à part, comme en partie à plusieurs ; code 4 si le
+                         système refuse
   --dossier DOSSIER      travail/headless : réglages et journaux de Betaflight";
 
 #[derive(Clone)]
@@ -103,6 +115,7 @@ struct Options {
     profile: Option<PathBuf>,
     until: Option<String>,
     level: String,
+    rival: String,
     seed: u64,
     inside: Option<String>,
     seconds: u64,
@@ -111,6 +124,8 @@ struct Options {
     weather: Option<PathBuf>,
     world: Option<PathBuf>,
     journal: Option<PathBuf>,
+    /// Donné par la commande qui vise.
+    gaze: Option<Eyes>,
     elf: PathBuf,
     settings: PathBuf,
     /// `--reglages` donné : le texte doit vraiment servir.
@@ -118,6 +133,7 @@ struct Options {
     workdir: PathBuf,
     part: String,
     report: PathBuf,
+    package: Option<PathBuf>,
     network: Network,
 }
 
@@ -129,11 +145,13 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         profile: None,
         until: None,
         level: "normal".into(),
+        rival: "moyen".into(),
         seed: 1,
         inside: None,
         seconds: 60,
         series: 0,
         journal: None,
+        gaze: None,
         weather: None,
         world: None,
         drone: "extensions/etherfpv.base/data/drones/5inch-6s/physics.toml".into(),
@@ -143,6 +161,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         workdir: "travail/headless".into(),
         part: String::new(),
         report: PathBuf::new(),
+        package: None,
         network: Network::Shared,
     };
     while let Some(name) = args.next() {
@@ -161,6 +180,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--mode" => o.mode = Some(value),
             "--profil" => o.profile = Some(value.into()),
             "--niveau" => o.level = value,
+            "--contre" => o.rival = value,
             "--graine" => o.seed = value.parse().map_err(|_| "--graine : nombre attendu")?,
             "--jusqu-a" => o.until = Some(value),
             "--dans" => o.inside = Some(value),
@@ -174,9 +194,12 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
                 o.settings_asked = true;
             }
             "--partie" => o.part = value,
+            "--paquet" => o.package = Some(value.into()),
             "--reseau" if value == "isole" => {
-                let own = Network::own();
-                o.network = own.map_err(|e| format!("Réseau isolé refusé par le système : {e}"))?;
+                o.network = Network::own().unwrap_or_else(|e| {
+                    eprintln!("Réseau isolé refusé par le système : {e}");
+                    std::process::exit(NO_NETWORK)
+                });
             }
             "--rapport" => o.report = value.into(),
             "--dossier" => o.workdir = value.into(),
@@ -279,6 +302,9 @@ fn start_at(
     };
     let rates = rates::Rates::read(&settings)?;
     let orders = Orders::default();
+    let c = &params.camera;
+    let camera = Camera::new(c.pos_m.into(), aiming::TILT_DEG, c.fov_h_rad);
+    let table = o.gaze.map_or(vec![], |_| hover::table(&params));
     let config = SessionConfig {
         sim: SimConfig {
             params,
@@ -309,6 +335,11 @@ fn start_at(
         id: "essai".into(),
         labels: Labels::default(),
     });
+    let mut pilot = orders.pilot(steady, range, track(&rates), rates.clone(), gravity, device);
+    if let Some(eyes) = &o.gaze {
+        let hands = Hands::new(table, rates.clone());
+        pilot = pilot.with_gaze(Gaze::new(hands, camera, *eyes, o.seed));
+    }
     let mut session = Session::start_on(
         o.network,
         config,
@@ -317,7 +348,7 @@ fn start_at(
             game: place.game,
         },
         profile,
-        Box::new(orders.pilot(steady, range, track(&rates), rates.clone(), gravity, device)),
+        Box::new(pilot),
     )
     .map_err(|e| e.to_string())?;
     if let Some(path) = &o.journal {
@@ -339,6 +370,8 @@ fn start_at(
 
 /// Mesure sans valeur, faute de priorité temps réel ; attendu par `scripts/mesurer.sh`.
 const NOT_MEASURABLE: u8 = 3;
+/// Le système refuse un réseau à part : rien n'a volé. Lu par `hangar-core`.
+const NO_NETWORK: i32 = 4;
 
 /// Rend le code de sortie.
 fn run() -> Result<u8, String> {
@@ -410,6 +443,14 @@ fn run() -> Result<u8, String> {
         "poursuite" => {
             let map = args.next().ok_or("poursuite : fichier de carte attendu")?;
             chase::run(&map, options(args)?)
+        }
+        "viser" => {
+            let path = args.next().ok_or("viser : immobile, ligne ou huit")?;
+            aiming::run(&path, options(args)?)
+        }
+        "duel" => {
+            let rules = args.next().ok_or("duel : fichier de règles attendu")?;
+            duel::run(&rules, options(args)?)
         }
         "lecon" => {
             let file = args.next().ok_or("lecon : fichier de leçon attendu")?;

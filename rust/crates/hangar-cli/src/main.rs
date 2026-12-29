@@ -1,18 +1,15 @@
 //! Commande `drone-hangar`.
 mod bench;
-mod built;
-mod catalog;
-mod flight;
 mod mcp;
 mod tools;
-mod workspace;
 
 use drone_spec::{Kind, Quantity, Src};
-use std::fmt::{self, Write as _};
+use hangar_core::workspace::{self, Change, Programs, Report, Workspace};
+use hangar_core::{Refusal, catalog};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use workspace::{Change, Report, Workspace};
 
 const HELP: &str = "\
 drone-hangar <commande>
@@ -29,13 +26,15 @@ drone-hangar <commande>
   compare A B                        écarts entre deux drones, de A vers B
   build ID                           écrit built/ID : physics.toml, betaflight.txt, report.json ;
                                      refusé si un contrôle échoue, l'ancien dossier reste alors
-  validate ID [--headless PROGRAMME] produit, puis vole avec Betaflight, depuis la racine du dépôt ;
-                                     programme : drone-headless, à côté de celui-ci
+  validate ID [--headless PROGRAMME] [--betaflight FICHIER]
+                                     produit, puis vole avec Betaflight ; sans ces options :
+                                     drone-headless, à côté de celui-ci, et le Betaflight du
+                                     dépôt, cherché depuis le dossier courant
   publish ID VERSION --base-rev N    copie dans published/ID/VERSION ce qui a réussi son vol ;
                                      VERSION : trois nombres, comme 1.0.0
-  mcp [--delai S] [--memoire MIO] [--headless PROGRAMME]
-                                     serveur pour un agent IA, par l'entrée et la sortie standard,
-                                     depuis la racine du dépôt ; limites d'un appel : 600 s, 8192 Mio
+  mcp [--delai S] [--memoire MIO] [--headless PROGRAMME] [--betaflight FICHIER]
+                                     serveur pour un agent IA, par l'entrée et la sortie standard ;
+                                     limites d'un appel : 600 s, 8192 Mio
   bench                              rejoue les bancs publiés, pris dans les pièces de cette machine
 
   --json                 sortie pour un programme
@@ -47,68 +46,6 @@ Exemple :
   drone-hangar report essai
 
 Code de retour : 0 réussi, 1 refusé ou écart trop grand, 2 commande mal écrite, 3 aucun banc publié.";
-
-/// Raison d'un échec.
-#[derive(Debug)]
-pub enum Refusal {
-    /// Commande mal écrite, code 2.
-    Usage(String),
-    /// Code 1.
-    Refused(String),
-    /// Code 1, avec un code stable pour les programmes.
-    Coded {
-        code: &'static str,
-        path: String,
-        message: String,
-    },
-}
-
-impl Refusal {
-    pub fn coded(code: &'static str, path: &str, message: impl Into<String>) -> Self {
-        Self::Coded {
-            code,
-            path: path.into(),
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Usage(m) | Self::Refused(m) | Self::Coded { message: m, .. }) = self;
-        f.write_str(m)
-    }
-}
-
-impl From<doc_store::StoreError> for Refusal {
-    fn from(e: doc_store::StoreError) -> Self {
-        use doc_store::StoreError as E;
-        let code = match e {
-            E::BadId(_) | E::Exists(_) => "INVALID_OP",
-            E::NotFound(_) => "NOT_FOUND",
-            E::Conflict { .. } => "REV_CONFLICT",
-            E::Busy => "BUSY",
-            E::Unsafe(_) | E::Published(_) => "UNSAFE_FOLDER",
-            E::Io(..) => "IO",
-        };
-        Self::coded(code, "", e.to_string())
-    }
-}
-
-macro_rules! refused_from {
-    ($($error:ty),*) => {$(
-        impl From<$error> for Refusal {
-            fn from(e: $error) -> Self {
-                Self::Refused(e.to_string())
-            }
-        }
-    )*};
-}
-refused_from!(
-    drone_calc::CalcError,
-    drone_spec::SpecError,
-    serde_json::Error
-);
 
 fn usage(message: impl Into<String>) -> Refusal {
     Refusal::Usage(message.into())
@@ -125,6 +62,7 @@ struct Args {
     base_rev: Option<u32>,
     workspace: Option<PathBuf>,
     headless: Option<PathBuf>,
+    betaflight: Option<PathBuf>,
     limits: mcp_stdio::Limits,
     json: bool,
     dry_run: bool,
@@ -161,6 +99,7 @@ fn args(mut list: impl Iterator<Item = String>) -> Result<Args, Refusal> {
                     "--delai" => a.limits.seconds = u64::from(number()?.max(1)),
                     "--memoire" => a.limits.memory_mib = u64::from(number()?.max(1)),
                     "--headless" => a.headless = Some(value.into()),
+                    "--betaflight" => a.betaflight = Some(value.into()),
                     "--workspace" => a.workspace = Some(value.into()),
                     _ => return Err(usage(format!("option inconnue : {word}"))),
                 }
@@ -183,9 +122,9 @@ fn check_options(a: &Args) -> Result<(), Refusal> {
         "create" => &["--from"],
         "edit" => &["--base-rev", "--dry-run"],
         "report" => &["--rev"],
-        "validate" => &["--headless"],
+        "validate" => &["--headless", "--betaflight"],
         "publish" => &["--base-rev"],
-        "mcp" | "mcp-appel" => &["--delai", "--memoire", "--headless"],
+        "mcp" | "mcp-appel" => &["--delai", "--memoire", "--headless", "--betaflight"],
         _ => &[],
     };
     let common = ["--json", "--workspace"];
@@ -302,7 +241,7 @@ fn answer(a: &Args) -> Result<String, Refusal> {
         ["report", id] => show(&open()?.report(id, a.rev)?, a.json),
         ["build", id] => written(&open()?.build(id)?, a.json),
         ["validate", id] => {
-            let flown = open()?.validate(id, &headless(a)?)?;
+            let flown = open()?.validate(id, &programs(a)?, &|| false)?;
             // Le déroulé du vol ne se mélange pas au résultat.
             for line in &flown.lines {
                 let _ = writeln!(std::io::stderr(), "{}", content_id::visible(line));
@@ -318,9 +257,9 @@ fn answer(a: &Args) -> Result<String, Refusal> {
             let base = base.ok_or_else(|| usage("--base-rev N : obligatoire"))?;
             written(&open()?.publish(id, base, version)?, a.json)
         }
-        ["mcp"] => mcp::serve(&open()?, &headless(a)?, a.limits).map(|()| String::new()),
+        ["mcp"] => mcp::serve(&open()?, programs(a)?, a.limits).map(|()| String::new()),
         // Lancée par `mcp`, pour un seul appel.
-        ["mcp-appel", tool] => mcp::one_call(tool, || Ok((open()?, headless(a)?)), a.limits),
+        ["mcp-appel", tool] => mcp::one_call(tool, || Ok((open()?, programs(a)?)), a.limits),
         ["compare", one, two] => {
             let w = open()?;
             compare(&w.report(one, None)?, &w.report(two, None)?, a.json)
@@ -329,11 +268,16 @@ fn answer(a: &Args) -> Result<String, Refusal> {
     }
 }
 
-/// Programme de vol : celui donné, ou `drone-headless` à côté de celui-ci.
-fn headless(a: &Args) -> Result<PathBuf, Refusal> {
+/// Programmes du vol automatique : ceux donnés, ou ceux du dépôt.
+fn programs(a: &Args) -> Result<Programs, Refusal> {
     let beside = || Ok(std::env::current_exe()?.with_file_name("drone-headless"));
-    let found = a.headless.clone().map_or_else(beside, Ok);
-    found.map_err(|e: std::io::Error| Refusal::Refused(e.to_string()))
+    let headless = a.headless.clone().map_or_else(beside, Ok);
+    let betaflight = a.betaflight.clone();
+    Ok(Programs {
+        headless: headless.map_err(|e: std::io::Error| Refusal::Refused(e.to_string()))?,
+        betaflight: betaflight
+            .unwrap_or_else(|| "external/betaflight/obj/main/betaflight_SITL.elf".into()),
+    })
 }
 
 fn written(dir: &Path, as_json: bool) -> Result<String, Refusal> {

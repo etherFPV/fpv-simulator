@@ -15,6 +15,8 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 	/** Image en style manga ; sinon, réaliste. */
 	bool bManga = false;
 	FDroneUiChoice Choice;
+	/** Dernier drone qui ne venait pas du conseil d'une carte ; vide : aucun. */
+	FString OwnDrone;
 	/** Ambiance choisie, par carte. Une carte absente garde sa première. */
 	TMap<FString, FString> Looks;
 	/** Tant que le pilote n'a pas choisi les dégâts, ils suivent le mode. */
@@ -28,7 +30,7 @@ struct DRONEUIMODEL_API FDroneUiPrefs
 
 	bool operator==(const FDroneUiPrefs& O) const
 	{
-		return Language == O.Language && bNight == O.bNight && bGhost == O.bGhost && bManga == O.bManga && Choice == O.Choice && bDamageChosen == O.bDamageChosen && Looks.OrderIndependentCompareEqual(O.Looks)
+		return Language == O.Language && bNight == O.bNight && bGhost == O.bGhost && bManga == O.bManga && Choice == O.Choice && OwnDrone == O.OwnDrone && bDamageChosen == O.bDamageChosen && Looks.OrderIndependentCompareEqual(O.Looks)
 			&& Device == O.Device && Window == O.Window && Options == O.Options;
 	}
 

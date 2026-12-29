@@ -10,14 +10,18 @@
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 #include "DroneSimSubsystem.h"
+#include "DroneSimTuner.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
+#include "Async/Async.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Misc/FileHelper.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+
+#include "HAL/IConsoleManager.h"
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -26,6 +30,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/SkyLight.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -278,13 +283,14 @@ bool FDroneSimContentsTest::RunTest(const FString&)
 	TestTrue(TEXT("ambiances d'une carte, dans l'ordre"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/bando") && C.Looks == TArray<FString>{ TEXT("overcast"), TEXT("evening"), TEXT("night") }; }));
 	TestTrue(TEXT("pluie d'une météo"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/averse") && C.Precipitation == DS_PRECIPITATION_RAIN && C.PrecipitationRate == 20; }));
 	TestTrue(TEXT("temps sec"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/brume") && C.Precipitation == DS_PRECIPITATION_NONE; }));
+	TestTrue(TEXT("drone conseillé pour la maison"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/maison") && C.Drone == TEXT("etherfpv.base/whoop-65-1s"); }));
 	TestTrue(TEXT("mode que les menus proposent"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == TEXT("etherfpv.base/contre-la-montre") && C.Kind == TEXT("mode"); }));
 	TestTrue(TEXT("drone par défaut"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.Id == DroneSim::DefaultDrone && C.Kind == TEXT("drone"); }));
 	TestTrue(TEXT("accents"), Contents.ContainsByPredicate([](const FDroneContent& C) { return C.TitleFr == TEXT("Première pièce"); }));
 	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
 	for (const FDroneContent& One : Contents)
 	{
-		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.8.0") && !One.bCalibrated);
+		TestTrue(*One.Id, One.State == EDroneContentState::Available && One.Problem.IsEmpty() && One.Version == TEXT("1.13.0") && !One.bCalibrated);
 		if (One.Kind == TEXT("map"))
 		{
 			auto* Map = World->SpawnActor<ADroneGeneratedMap>();
@@ -325,6 +331,24 @@ bool FDroneSimPathsTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimPressesTest, "DroneSim.Interrupteurs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Un appui de la radio compte une fois ; ni le premier regard, ni un rebranchement n'en font un. */
+bool FDroneSimPressesTest::RunTest(const FString&)
+{
+	FDronePresses One;
+	TestFalse(TEXT("appuis d'avant le vol"), One.Update(true, 3));
+	TestFalse(TEXT("rien de neuf"), One.Update(true, 3));
+	TestTrue(TEXT("appui"), One.Update(true, 4));
+	TestFalse(TEXT("une seule fois"), One.Update(true, 4));
+	TestFalse(TEXT("débranchée"), One.Update(false, 0));
+	TestFalse(TEXT("rebranchée"), One.Update(true, 9));
+	TestFalse(TEXT("rebranchée entre deux images"), One.Update(true, 0));
+	TestTrue(TEXT("nouvel appui"), One.Update(true, 1));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimStopTest, "DroneSim.Arret",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -349,7 +373,31 @@ bool FDroneSimStopTest::RunTest(const FString&)
 	Sim->StartFlight(TEXT("whoop-65-1s"));
 	TestTrue(TEXT("vol possible après deux refus"), !Sim->HasFailed() && Sim->GetVehicle().diameter_m > 0);
 	const double Small = Sim->GetVehicle().diameter_m;
+	// Un tour avant et un après une réapparition : le noyau dit deux fois « 1 ».
+	DsEvent Lap = {};
+	Lap.object = DS_GAME_LAP;
+	Lap.data[0] = 1;
+	Sim->HandleGame(Lap);
+	Sim->HandleGame(Lap);
+	TestEqual(TEXT("deuxième tour du vol"), Sim->GetLap().Number, 2u);
 	Sim->StopFlight();
+	TestEqual(TEXT("plus de tour"), Sim->GetLap().Number, 0u);
+	// Un vol met une seconde à se fermer : ouvrir puis quitter les réglages n'attend pas. Drone absent : aucun Betaflight, aucun fichier.
+	Sim->Closing = Async(EAsyncExecution::Thread, [Before = Sim->Closing]
+		{
+			if (Before.IsValid())
+			{
+				Before.Wait();
+			}
+			FPlatformProcess::Sleep(1);
+		}).Share();
+	FString Error;
+	const double Asked = FPlatformTime::Seconds();
+	TUniquePtr<FDroneSimTuner> Tuner = Sim->OpenTuner(TEXT("absent"), {}, Error);
+	const bool bBusy = Tuner && Tuner->Read().bBusy;
+	Tuner.Reset();
+	const double Took = FPlatformTime::Seconds() - Asked;
+	TestTrue(FString::Printf(TEXT("réglages ouverts et quittés sans attendre : %.2f s"), Took), bBusy && Took < 0.3);
 	TestEqual(TEXT("plus de drone"), Sim->GetVehicle().diameter_m, 0.0);
 	Sim->StartFlight(DroneSim::DefaultDrone);
 	TestTrue(TEXT("autre drone"), Sim->GetVehicle().diameter_m > 2 * Small);
@@ -525,6 +573,151 @@ bool FDroneSimWoodTest::RunTest(const FString&)
 			TestTrue(TEXT("lisière hors de la carte"), Ground.ComputeSquaredDistanceToPoint(FVector2D(At)) >= FMath::Square(199.0));
 			TestTrue(TEXT("lisière au sol"), FMath::Abs(At.Z) < 250);
 		}
+	}
+	World->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimTopsTest, "DroneSim.Cimes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Troncs solides au-dessus de 7 m : l'écorce affichée est à 5 cm au plus de la forme touchée. Sans arbres, la forme se voit. */
+bool FDroneSimTopsTest::RunTest(const FString&)
+{
+	static const TCHAR* Names[] = { TEXT("Frene1"), TEXT("Frene2"), TEXT("Chene1"), TEXT("Chene2"), TEXT("Tremble"), TEXT("Pin") };
+	IConsoleVariable* Detail = IConsoleManager::Get().FindConsoleVariable(TEXT("DroneSim.Arbres"));
+	const int32 Usual = Detail->GetInt();
+	for (const bool bTrees : { true, false })
+	{
+		Detail->Set(bTrees ? Usual : 0, ECVF_SetByConsole);
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+		Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/bois-solide.dsmap")), nullptr);
+		int32 Kinds = 0, Tops = 0, Trees = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		auto Find = [&](const FString& Name)
+		{
+			UInstancedStaticMeshComponent** Part = Parts.FindByPredicate([&](const UInstancedStaticMeshComponent* One) { return One->GetName() == Name; });
+			return Part ? *Part : nullptr;
+		};
+		if (!TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+		{
+			World->DestroyWorld(false);
+			break;
+		}
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			Trees += Part->GetName().StartsWith(TEXT("Arbre")) ? Part->GetInstanceCount() : 0;
+		}
+		const DsMap& Read = Map->GetView()->map;
+		for (uint32 m = 0; m < Read.mesh_count; ++m)
+		{
+			const DsMesh& Mesh = Read.meshes[m];
+			const uint32 Kind = Mesh.material - 21;
+			if (Kind >= UE_ARRAY_COUNT(Names))
+			{
+				continue;
+			}
+			++Kinds;
+			const UInstancedStaticMeshComponent* Shape = Find(FString::Printf(TEXT("Forme%u"), m));
+			const UInstancedStaticMeshComponent* Tree = Find(FString::Printf(TEXT("Arbre%u"), Kind));
+			Tops += Shape->GetInstanceCount();
+			TestEqual(FString(Names[Kind]) + TEXT(" : la forme se voit seulement sans arbre"), Shape->IsVisible(), !bTrees);
+			if (!TestEqual(FString(Names[Kind]) + TEXT(" : arbre affiché"), Tree != nullptr, bTrees) || !Tree)
+			{
+				continue;
+			}
+			for (int32 i = 0; i < Shape->GetInstanceCount(); ++i)
+			{
+				FTransform Solid, Seen;
+				Shape->GetInstanceTransform(i, Solid, true);
+				bool bSame = false;
+				for (int32 k = 0; k < Tree->GetInstanceCount() && !bSame; ++k)
+				{
+					Tree->GetInstanceTransform(k, Seen, true);
+					bSame = Seen.Equals(Solid, 0.001);
+				}
+				TestTrue(FString(Names[Kind]) + TEXT(" : même place, même tour, même échelle"), bSame);
+			}
+			const UStaticMesh* Model = Tree->GetStaticMesh();
+			TestTrue(TEXT("bon modèle ") + Model->GetName(), Model->GetName() == FString(TEXT("SM_Arbre_")) + Names[Kind]);
+			const FStaticMeshLODResources& Lod = Model->GetRenderData()->LODResources[0];
+			const FIndexArrayView Index = Lod.IndexBuffer.GetArrayView();
+			// Sous le raccord, la forme est à l'intérieur du tronc de la carte : ni vue ni touchée.
+			double Worst = 0, Inside = 0, WorstHeight = 0;
+			for (uint32 v = 0; v < Mesh.vertex_count; ++v)
+			{
+				const float* At = Mesh.vertices + 3 * v;
+				const FVector Point = DroneSim::ToUnreal({ At[0], At[1], At[2] });
+				double Near = UE_DOUBLE_BIG_NUMBER;
+				for (const FStaticMeshSection& Part : Lod.Sections)
+				{
+					if (Model->GetStaticMaterials()[Part.MaterialIndex].MaterialSlotName != TEXT("Bois"))
+					{
+						continue;
+					}
+					auto Corner = [&](uint32 k) { return FVector(Lod.VertexBuffers.PositionVertexBuffer.VertexPosition(Index[Part.FirstIndex + k])); };
+					for (uint32 t = 0; t < Part.NumTriangles; ++t)
+					{
+						Near = FMath::Min(Near, FVector::DistSquared(Point, FMath::ClosestPointOnTriangleToPoint(Point, Corner(3 * t), Corner(3 * t + 1), Corner(3 * t + 2))));
+					}
+				}
+				if (Point.Z < 0)
+				{
+					Inside = FMath::Max(Inside, FMath::Sqrt(Near));
+				}
+				else if (FMath::Sqrt(Near) > Worst)
+				{
+					Worst = FMath::Sqrt(Near);
+					WorstHeight = Point.Z;
+				}
+			}
+			AddInfo(FString::Printf(TEXT("DRONESIM_CIME %s ecart_cm=%.1f a_cm=%.0f dans_le_tronc_cm=%.1f"), Names[Kind], Worst, WorstHeight, Inside));
+			TestTrue(FString::Printf(TEXT("%s : écorce à %.1f cm de la forme, 5 permis"), Names[Kind], Worst), Worst <= 5);
+		}
+		TestEqual(TEXT("les six modèles"), Kinds, 6);
+		TestTrue(TEXT("des troncs solides"), Tops > 20);
+		TestEqual(TEXT("autant d'arbres que de troncs solides"), Trees, bTrees ? Tops : 0);
+		World->DestroyWorld(false);
+	}
+	Detail->Set(Usual, ECVF_SetByConsole);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimNetTest, "DroneSim.Filet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** L'arène du duel : le jour traverse son filet, à 15 m, et lui seul. */
+bool FDroneSimNetTest::RunTest(const FString&)
+{
+	if (!FPackageName::DoesPackageExist(TEXT("/Game/Decor/MI_Filet")))
+	{
+		AddError(TEXT("décors absents : lancer scripts/decors.sh"));
+		return false;
+	}
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	auto* Map = World->SpawnActor<ADroneGeneratedMap>();
+	Map->Load(FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("maps/tests/arene-duel.dsmap")), nullptr);
+	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
+	{
+		int32 Nets = 0;
+		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
+		for (const UInstancedStaticMeshComponent* Part : Parts)
+		{
+			if (!Part->GetName().StartsWith(TEXT("Forme")))
+			{
+				continue;
+			}
+			const bool bClear = Part->GetMaterial(0)->GetBlendMode() == BLEND_Translucent;
+			TestEqual(Part->GetName() + TEXT(" : une ombre, sauf sous le filet"), Part->CastShadow != 0, !bClear);
+			Nets += bClear;
+			FTransform Place;
+			if (bClear && TestTrue(TEXT("filet posé"), Part->GetInstanceTransform(0, Place, true)))
+			{
+				TestEqual(TEXT("hauteur du filet"), Place.GetLocation().Z, 1500.0, 1.0);
+			}
+		}
+		TestEqual(TEXT("un seul filet"), Nets, 1);
 	}
 	World->DestroyWorld(false);
 	return true;
@@ -710,7 +903,8 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 			TestTrue(TEXT("soleil"), Light.GetSafeNormal2D().Dot(C.Goes) > Close && FMath::IsNearlyEqual(Light.Z, -0.5, 1e-4));
 			if (C.From == 240)
 			{
-				TestEqual(TEXT("texte"), DroneSim::WindText(W), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte"), DroneSim::WindText(W, false), FString(TEXT("Vent supposé : 6 m/s de l'ouest-sud-ouest, rafales vers 9, à 10 m")));
+				TestEqual(TEXT("texte anglais"), DroneSim::WindText(W, true), FString(TEXT("Assumed wind: 6 m/s from the west-southwest, gusts to 9, at 10 m")));
 			}
 			Shown->Destroy();
 			Sun->Destroy();
@@ -731,7 +925,35 @@ bool FDroneSimWeatherTest::RunTest(const FString&)
 	TestTrue(TEXT("sans vent, elle pend"), DroneSim::WindTurn(FVector(6, 0, 0), 82).Vector().Z < -0.98);
 	TestEqual(TEXT("5 % de contraste à la distance de visibilité"), FMath::Pow(2.0, -DroneSim::FogDensity(1500) / 1000 * 150000), 0.05, 1e-9);
 	DsWeather Calm = {};
-	TestEqual(TEXT("calme"), DroneSim::WindText(Calm), FString(TEXT("Aucun vent")));
+	TestEqual(TEXT("calme"), DroneSim::WindText(Calm, false), FString(TEXT("Aucun vent")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimGameTextTest, "DroneSim.PhrasesDuVol",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le moteur donne la raison, l'écran la dit dans la langue du joueur. */
+bool FDroneSimGameTextTest::RunTest(const FString&)
+{
+	DsEvent Event = {};
+	Event.kind = DS_EVENT_GAME;
+	for (const uint64 Reason : { DS_GAME_UPRIGHT, DS_GAME_NO_ROOM, DS_GAME_ON_BACK })
+	{
+		Event.object = Reason;
+		const FString Fr = DroneSim::GameText(Event, false), En = DroneSim::GameText(Event, true);
+		TestTrue(TEXT("deux langues"), Fr.Contains(TEXT("endroit")) && En.Contains(TEXT("upright")));
+	}
+	// Pas la place : revenu au départ en épreuve, resté où il est en vol libre.
+	Event.object = DS_GAME_NO_ROOM;
+	const FString Stays = DroneSim::GameText(Event, false);
+	Event.data[0] = 1;
+	const FString Home = DroneSim::GameText(Event, false);
+	TestTrue(TEXT("deux cas, deux phrases"), Home.EndsWith(TEXT("retour au départ")) && Stays != Home && Stays.Contains(TEXT("Réapparaître")));
+	Event.object = DS_GAME_UPRIGHT;
+	Event.data[0] = 2;
+	TestTrue(TEXT("secondes ajoutées"), DroneSim::GameText(Event, true).EndsWith(TEXT("+2 s")));
+	Event.object = DS_GAME_LAP;
+	TestTrue(TEXT("un tour ne dit rien ici"), DroneSim::GameText(Event, true).IsEmpty());
 	return true;
 }
 
@@ -934,10 +1156,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimLookTest, "DroneSim.Ambiance",
 /** Style, ambiance et sol lointain sont une image : rien de solide ni de brumeux ne s'ajoute, et la météo garde le dernier mot sur le ciel. */
 bool FDroneSimLookTest::RunTest(const FString&)
 {
-	DsWeather Plain = {}, Sunny = {}, Cloudy = {};
-	Plain.visibility_m = Sunny.visibility_m = Cloudy.visibility_m = 20000;
+	DsWeather Plain = {}, Sunny = {}, Cloudy = {}, Covered = {};
+	Plain.visibility_m = Sunny.visibility_m = Cloudy.visibility_m = Covered.visibility_m = 20000;
 	Sunny.has_sun = 1;
-	Cloudy.has_cloud_cover = 1;
+	Cloudy.has_cloud_cover = Covered.has_cloud_cover = 1;
+	Cloudy.cloud_cover = 0.2;
+	Covered.cloud_cover = 0.8;
 	auto IdOf = [](const TCHAR* Id, const DsWeather* Weather) { return FString(DroneSim::ChooseLook(Id, Weather).Id); };
 	TestEqual(TEXT("inconnue : clair"), IdOf(TEXT("aurore"), nullptr), FString());
 	const bool bInstalled = FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_CielSoir"));
@@ -945,6 +1169,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("choisie, ou clair sans décor installé"), IdOf(Id, &Plain), FString(bInstalled ? Id : TEXT("")));
 		TestTrue(TEXT("la météo impose tout le ciel"), IdOf(Id, &Sunny).IsEmpty() && IdOf(Id, &Cloudy).IsEmpty());
+		TestEqual(TEXT("nuages : ciel couvert"), IdOf(Id, &Covered), FString(bInstalled ? TEXT("overcast") : TEXT("")));
 	}
 	TestEqual(TEXT("nuit"), IdOf(TEXT("night"), &Plain), FString(FPackageName::DoesPackageExist(TEXT("/Game/Decor/M_CielNuit")) ? TEXT("night") : TEXT("")));
 	// En EV, une borne négative donnait une image toute blanche.

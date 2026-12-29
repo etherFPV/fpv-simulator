@@ -81,6 +81,28 @@ pub enum Part {
     Strap,
 }
 
+impl Part {
+    /// Rang écrit au journal.
+    pub fn from_index(n: u8) -> Option<Self> {
+        use Part::*;
+        [Blade, Motor, Arm, Frame, Cells, Strap]
+            .get(usize::from(n))
+            .copied()
+    }
+}
+
+/// Ce que le pilote peut faire du drone dans cet état.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Verdict {
+    /// Intact ou diminué : il peut repartir tel quel.
+    #[default]
+    Fit,
+    /// Hélice sans pale ou batterie éjectée : à réparer sur place, voir [`Damage::mend`].
+    Field,
+    /// Bras rompu, moteur bloqué, châssis cassé, batterie détruite : il ne revolera pas.
+    Grounded,
+}
+
 /// Dégât d'une pièce pendant un pas.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Change {
@@ -379,6 +401,73 @@ impl Damage {
         }
         if let Some(x) = self.blades.get_mut(rotor).and_then(|b| b.get_mut(blade)) {
             *x = missing.clamp(0.0, 1.0);
+        }
+    }
+
+    /// Impose l'état d'une autre pièce qu'une pale, pour un essai ou une leçon ; réglage
+    /// réaliste seulement. À faire suivre de [`Damage::apply`]. Rend le déplacement du centre
+    /// de gravité si la batterie vient de partir, comme [`Outcome::shift`].
+    pub fn set_part(
+        &mut self,
+        p: &DroneParams,
+        part: Part,
+        rotor: usize,
+        level: f64,
+    ) -> Option<DVec3> {
+        if !self.is_realistic() || level.is_nan() || rotor >= 4 {
+            return None;
+        }
+        let held = self.wear.strap < 1.0;
+        let w = &mut self.wear;
+        let x = match part {
+            Part::Blade => return None,
+            Part::Motor => &mut w.motors[rotor],
+            Part::Arm => &mut w.arms[rotor],
+            Part::Frame => &mut w.frame,
+            Part::Cells => &mut w.cells,
+            Part::Strap => &mut w.strap,
+        };
+        *x = level.clamp(0.0, 1.0);
+        (held && self.wear.strap >= 1.0)
+            .then(|| self.shift(p))
+            .filter(|s| *s != DVec3::ZERO)
+    }
+
+    /// Structurel ou non. Le partage vient de l'usage du terrain [Supposé] : on y change une
+    /// hélice et on y remet une batterie, pas un bras ni un moteur.
+    pub fn verdict(&self) -> Verdict {
+        if !self.is_realistic() {
+            return Verdict::Fit;
+        }
+        let w = &self.wear;
+        let broken = |x: &f64| *x >= 1.0;
+        let bare = |rotor| {
+            let blades = self.blades(rotor);
+            !blades.is_empty() && blades.iter().all(broken)
+        };
+        if w.arms.iter().chain(&w.motors).any(broken) || broken(&w.frame) || broken(&w.cells) {
+            Verdict::Grounded
+        } else if broken(&w.strap) || (0..4).any(bare) {
+            Verdict::Field
+        } else {
+            Verdict::Fit
+        }
+    }
+
+    /// Réparation de terrain : hélices neuves, et batterie remise si elle n'est pas détruite.
+    /// Bras, moteurs, châssis et éléments gardent leurs dégâts. À faire suivre de
+    /// [`Damage::apply`].
+    pub fn mend(&mut self, p: &DroneParams) {
+        if !self.is_on() || p.damage.is_none() {
+            return;
+        }
+        self.blades = [[0.0; MAX_BLADES]; 4];
+        self.shocks = [Shock::default(); 4];
+        let w = &mut self.wear;
+        w.blade_blows = Default::default();
+        w.crossings = Default::default();
+        if w.cells < 1.0 {
+            (w.strap, w.jolt, w.jolt_peak) = (0.0, DVec3::ZERO, 0.0);
         }
     }
 
@@ -871,7 +960,10 @@ impl Damage {
                 w.lean[rotor] * (CRACKED_ARM_RAD * w.arms[rotor])
             },
             seized: w.motors[rotor] >= 1.0,
-            cut: w.frame >= 1.0 || w.cells >= 1.0 || w.strap >= 1.0,
+            // Bras rompu : les trois fils du moteur, qui courent le long du bras, partent avec lui
+            // [Supposé]. L'autre lecture, un moteur resté branché qui tourne à vide, donnait
+            // 4 900 rad/s à une hélice pourtant encore en place.
+            cut: broken || w.frame >= 1.0 || w.cells >= 1.0 || w.strap >= 1.0,
         }
     }
 

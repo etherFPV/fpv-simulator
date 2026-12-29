@@ -1,5 +1,7 @@
 //! La session vue par l'appelant : préparation, vol, événements.
 use crate::catalog::{self, DsCatalog, World as OtherWorld};
+use crate::damage::{self, SMALL_ANGLE};
+use crate::duel::{self, Match};
 use crate::game::{Aim, Board, describe};
 use crate::input::Input;
 use crate::race::{Choice, Rivals, Wind};
@@ -11,11 +13,13 @@ use drone_course::{Course, map_hash};
 use drone_params::DroneParams;
 use drone_pilot::versus::MAX_RIVALS;
 use drone_power::BatteryAlert;
-use drone_radio::{ArmBlock, Owner, OwnerRefusal, ResumeBlock};
+use drone_radio::{ArmBlock, Owner, OwnerRefusal, RadioStatus, ResumeBlock};
+use drone_rules::DuelMode;
 use drone_runtime::{
     Best, DamageRefused, EnvironmentRefused, Event, EventKind, GameEvent, GameSetup, Kind, Labels,
-    Lesson, LessonEvent, LessonStep, Level, Part, Phase, Place, Play, Pose, ProfileSetup, Record,
-    RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, check_air,
+    Lesson, LessonEvent, LessonStep, Level, Note, Part, Phase, Place, Play, Pose, ProfileSetup,
+    Record, RecordNews, Saving, Session, SessionConfig, Shape, SimConfig, Start, Text, Verdict,
+    body, check_air,
 };
 use dscol::Scene;
 use glam::DVec3;
@@ -33,6 +37,8 @@ pub enum Failure {
     Failed(String),
     /// Course refusée, avec son code `DS_ERROR_RACE_*`.
     Race(i32, String),
+    /// Autre refus que le jeu traduit d'après son code.
+    Known(i32, String),
 }
 
 impl Failure {
@@ -41,7 +47,7 @@ impl Failure {
             Self::Argument(t) => (DS_ERROR_ARGUMENT, t.into()),
             Self::State(t) => (DS_ERROR_STATE, t.into()),
             Self::Failed(t) => (DS_ERROR_FAILED, t),
-            Self::Race(code, t) => (code, t),
+            Self::Race(code, t) | Self::Known(code, t) => (code, t),
         }
     }
 }
@@ -113,11 +119,16 @@ pub struct DsSession {
     /// Retour au départ demandé, pas encore vu.
     returning: bool,
     play: Option<Play>,
+    /// Plus grand rayon permis par ce mode, sur une carte faite pour un drone.
+    limit_m: Option<f64>,
     /// À dire à l'élève après son dernier essai.
     advice: Option<Text>,
     board: Board,
     opponents: Vec<Choice>,
     race: Option<Rivals>,
+    /// Règles choisies à la place d'un mode, puis la partie lancée.
+    duel: Option<Arc<DuelMode>>,
+    fight: Option<Match>,
     events_lost: u64,
     loading: Option<(u32, JoinHandle<Result<Map, String>>)>,
     requests: u32,
@@ -169,10 +180,13 @@ impl DsSession {
             map_loaded: false,
             returning: false,
             play: None,
+            limit_m: None,
             advice: None,
             board: Board::default(),
             opponents: vec![],
             race: None,
+            duel: None,
+            fight: None,
             events_lost: 0,
             loading: None,
             requests: 0,
@@ -304,7 +318,7 @@ impl DsSession {
             .map_err(|e| Failure::Failed(e.to_string()))?;
         self.requests += 1;
         self.opponents.clear();
-        self.play = None;
+        (self.play, self.duel) = (None, None);
         self.loading = Some((self.requests, thread));
         Ok(self.requests)
     }
@@ -313,6 +327,17 @@ impl DsSession {
         self.preparing()?;
         if !self.map_loaded {
             return Err(Failure::State("Choisir le décor avant le mode"));
+        }
+        if let Some(mode) = catalog.duel(id)? {
+            if catalog.map_hash(mode.map.as_str().as_bytes())? != self.map.id {
+                let why = format!("Ce duel se vole sur {}", mode.map);
+                return Err(Failure::Failed(why));
+            }
+            catalog::known_to_rivals(mode.id.as_str().as_bytes())?;
+            (self.play, self.duel) = (None, Some(Arc::new(mode)));
+            self.advice = None;
+            self.opponents.clear();
+            return Ok(());
         }
         let play = catalog.play(id)?;
         let course = self.map.course.as_ref();
@@ -324,18 +349,20 @@ impl DsSession {
             }
             // Ses distances partent du départ de sa carte.
             Play::Lesson(l) if catalog.map_hash(l.map.as_str().as_bytes())? != self.map.id => {
-                return Err(Failure::Failed(format!(
-                    "Cette leçon se vole sur {}",
-                    l.map
-                )));
+                let why = format!("Cette leçon se vole sur {}", l.map);
+                return Err(Failure::Known(DS_ERROR_LESSON, why));
             }
             Play::Lesson(_) => {}
         }
         if let Some(planet) = &self.planet {
             check_play(planet, &play)?;
         }
+        self.limit_m = match &play {
+            Play::Mode(m) if m.kind != Kind::Free => catalog.race_limit_of(&self.map.id),
+            _ => None,
+        };
         self.board = Board::new(passes, finish);
-        self.play = Some(play);
+        (self.play, self.duel) = (Some(play), None);
         self.advice = None;
         self.opponents.clear();
         Ok(())
@@ -343,17 +370,22 @@ impl DsSession {
 
     pub fn add_opponent(&mut self, catalog: &DsCatalog, choice: Choice) -> Result<(), Failure> {
         self.preparing()?;
-        if self.versus().is_none() {
-            let why = "Choisir la course contre l'ordinateur avant les adversaires";
+        let dueling = self.duel.is_some();
+        if self.versus().is_none() && !dueling {
+            let why = "Choisir un mode contre l'ordinateur avant les adversaires";
             return Err(Failure::State(why));
+        }
+        if dueling && !self.opponents.is_empty() {
+            return Err(Failure::Argument("Un seul adversaire en duel"));
         }
         if self.opponents.len() == MAX_RIVALS {
             return Err(Failure::Argument("Trois adversaires au plus"));
         }
+        duel::cone(choice.cone)?;
         let drone = self.vehicle.as_ref().filter(|_| !self.drone_id.is_empty());
         let drone = drone.ok_or(Failure::State("Choisir un drone du catalogue d'abord"))?;
         catalog::known_to_rivals(self.drone_id.as_bytes())?;
-        choice.check(catalog, drone, &self.map.id)?;
+        choice.check(catalog, (!dueling).then_some(drone), &self.map.id)?;
         self.opponents.push(choice);
         Ok(())
     }
@@ -373,6 +405,34 @@ impl DsSession {
         Ok(race
             .ok_or(Failure::State("Aucune course contre l'ordinateur"))?
             .view(delay_s))
+    }
+
+    pub fn duel(&mut self, delay_s: f64) -> Result<DsDuel, Failure> {
+        check_delay(delay_s)?;
+        let me = self.flight()?.sample(delay_s);
+        let fight = self.fight.as_mut().ok_or(Failure::State("Aucun duel"))?;
+        Ok(fight.view(&me, delay_s))
+    }
+
+    fn dueling(&self) -> bool {
+        self.fight.as_ref().is_some_and(Match::is_running)
+    }
+
+    /// Demandé par le joueur. En duel, l'arbitre décide.
+    pub fn restart(&mut self) -> Result<(), Failure> {
+        match &mut self.fight {
+            Some(fight) if fight.is_running() => fight.ask(),
+            _ => self.reset(),
+        }
+    }
+
+    /// Relancer repose le drone : en duel, ce serait repartir sans attente ni réapparition comptée.
+    pub fn relaunch(&mut self) -> Result<(), Failure> {
+        if self.dueling() {
+            let why = "Betaflight ne se relance pas pendant un duel : quitte la partie";
+            return Err(Failure::State(why));
+        }
+        self.order(Session::relaunch)
     }
 
     pub fn set_paused(&mut self, paused: bool) -> Result<(), Failure> {
@@ -440,10 +500,10 @@ impl DsSession {
             return Err(Failure::Argument("Commande de jeu inconnue"));
         }
         self.flight()?;
-        if self.play.is_none() {
+        if self.play.is_none() && self.fight.is_none() {
             return Err(NO_MODE);
         }
-        self.reset()
+        self.restart()
     }
 
     pub fn game(&mut self, delay_s: f64) -> Result<DsGameState, Failure> {
@@ -505,6 +565,8 @@ impl DsSession {
             lesson_steps,
             wrong_flight: v.lesson.is_some_and(|l| l.wrong_flight).into(),
             lesson_refused: v.lesson.map_or(0, |l| l.refused.0),
+            lesson_land: v.lesson.is_some_and(|l| l.land_first).into(),
+            reserved: 0,
         })
     }
 
@@ -533,6 +595,22 @@ impl DsSession {
     pub fn lesson_zone(&mut self) -> Result<DsLessonZone, Failure> {
         let (lesson, step) = self.lesson_step()?;
         let aim = step.aim(&lesson.zones);
+        let course = self.map.course.as_ref();
+        let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
+        Ok(zone_on_map(aim, start))
+    }
+
+    pub fn lesson_person(&mut self) -> Result<DsLessonZone, Failure> {
+        let (lesson, _) = self.lesson_step()?;
+        // Un point : demi-côtés nuls.
+        let aim = lesson.person_m.map(|p| {
+            (
+                p,
+                Shape::Box {
+                    half_m: DVec3::ZERO,
+                },
+            )
+        });
         let course = self.map.course.as_ref();
         let start = course.map_or(DVec3::ZERO, |c| c.start.position_m.into());
         Ok(zone_on_map(aim, start))
@@ -611,10 +689,12 @@ impl DsSession {
         if let Some(l) = self.play.as_ref().and_then(Play::lesson)
             && self.drone_id != l.drone.as_str()
         {
-            return Err(Failure::Failed(format!(
-                "Cette leçon se vole avec {}",
-                l.drone
-            )));
+            let why = format!("Cette leçon se vole avec {}", l.drone);
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
+        if self.play.is_some() && self.limit_m.is_some_and(|m| body(&params).radius_m > m) {
+            let why = "Drone trop grand pour courir sur cette carte : choisir le vol libre, ou un petit drone";
+            return Err(Failure::Failed(why.into()));
         }
         let settings = match settings {
             Some(path) => std::fs::read_to_string(&path)
@@ -624,26 +704,34 @@ impl DsSession {
             ))?,
         };
         let course = self.map.course.as_ref();
-        let ground: Pose = course.map_or(
-            Pose {
-                ground: DVec3::ZERO,
-                yaw: 0.0,
+        let ground = match (&self.duel, course) {
+            (Some(mode), _) => Pose {
+                ground: mode.starts[0].ground,
+                yaw: mode.starts[0].yaw,
             },
-            |c| Pose {
+            (None, Some(c)) => Pose {
                 ground: DVec3::from_array(c.start.position_m),
                 yaw: c.start.azimuth_deg.to_radians(),
             },
-        );
+            (None, None) => Pose {
+                ground: DVec3::ZERO,
+                yaw: 0.0,
+            },
+        };
         let height = self.planet.as_ref().map_or(0.0, |p| p.start_height_m);
         let start = Pose {
             ground: ground.ground + DVec3::Z * height,
             ..ground
         };
         let versus = self.versus();
-        if versus.is_some() && self.opponents.is_empty() {
+        if (versus.is_some() || self.duel.is_some()) && self.opponents.is_empty() {
             return Err(Failure::State("Aucun adversaire choisi"));
         }
         let weather = self.weather.wait();
+        if self.duel.is_some() && (weather.is_some() || !self.on_calm_earth()) {
+            let why = "Duel impossible : il se joue sur Terre, sans météo";
+            return Err(Failure::State(why));
+        }
         let wind = match versus {
             Some(_) => self.rivals_weather(weather.as_deref())?,
             None => None,
@@ -662,6 +750,7 @@ impl DsSession {
             }
         }
         let program = elf.clone();
+        let camera = params.camera.clone();
         let config = SessionConfig {
             sim: SimConfig {
                 params,
@@ -684,8 +773,9 @@ impl DsSession {
             let course = course.cloned().unwrap_or_else(|| no_course(start));
             GameSetup::new(play, Arc::new(course), self.map.footprint)
         });
-        // Une course contre l'ordinateur ne garde aucun record.
-        let profile = self.profile_setup().filter(|_| versus.is_none());
+        // Une partie contre l'ordinateur ne garde aucun record.
+        let alone = versus.is_none() && self.duel.is_none();
+        let profile = self.profile_setup().filter(|_| alone);
         let start = Start {
             weather: weather.clone(),
             game,
@@ -698,7 +788,7 @@ impl DsSession {
         };
         let input = self.input.reader();
         let flight = Session::start_on(network, config, start, profile, input);
-        let flight = flight.map_err(|e| Failure::Failed(e.to_string()))?;
+        let mut flight = flight.map_err(|e| Failure::Failed(e.to_string()))?;
         if let Some(size) = versus {
             let mut race = Rivals::launch(
                 &self.opponents,
@@ -710,22 +800,48 @@ impl DsSession {
             race.weather = weather;
             self.race = Some(race);
         }
+        if let (Some(mode), Some(choice)) = (&self.duel, self.opponents.first()) {
+            let (mode, world) = (mode.clone(), self.map.world.clone());
+            let drone = (&*self.drone_id, camera);
+            let fight = Match::launch(
+                &mut flight,
+                mode,
+                choice,
+                world,
+                drone,
+                self.damage,
+                &program,
+            );
+            self.fight = Some(fight?);
+        }
         self.flight = Some(flight);
         Ok(())
     }
 
     /// Les adversaires ont déjà la leur, qui doit rester celle du joueur.
     fn no_race(&self) -> Result<(), Failure> {
-        match self.race {
-            Some(_) => Err(Failure::State("La météo ne change pas pendant une course")),
-            None => Ok(()),
+        if self.race.is_some() || self.dueling() {
+            let why = "La météo ne change pas pendant une partie contre l'ordinateur";
+            return Err(Failure::State(why));
         }
+        Ok(())
+    }
+
+    fn on_calm_earth(&self) -> bool {
+        self.env == Environment::default() && self.wind == DVec3::ZERO
+    }
+
+    /// Les chocs sont les mêmes pour les deux places, et le stand seul répare.
+    fn no_duel(&self) -> Result<(), Failure> {
+        if self.dueling() {
+            return Err(Failure::State("Les dégâts ne changent pas pendant un duel"));
+        }
+        Ok(())
     }
 
     /// La météo des adversaires, ou pourquoi ils ne peuvent pas voler comme le joueur. `felt` :
     /// celle du vol, où les murs de la carte ont pu remplacer l'abri choisi.
     fn rivals_weather(&self, felt: Option<&Weather>) -> Result<Option<Wind>, Failure> {
-        let earth = self.env == Environment::default() && self.wind == DVec3::ZERO;
         let known = match (self.weather.asked(), &self.weather_id) {
             (None, _) => Some(None),
             (Some(setup), Some(id)) => Some(Some(Wind {
@@ -735,7 +851,7 @@ impl DsSession {
             })),
             _ => None,
         };
-        let wind = known.filter(|_| earth).ok_or_else(|| {
+        let wind = known.filter(|_| self.on_calm_earth()).ok_or_else(|| {
             let why = "Course impossible : les adversaires ne volent que sur Terre, avec une météo du jeu";
             Failure::Race(DS_ERROR_RACE_WEATHER, why.into())
         })?;
@@ -852,6 +968,7 @@ impl DsSession {
 
     pub fn set_damage(&mut self, level: u32) -> Result<(), Failure> {
         let level = damage_level(level)?;
+        self.no_duel()?;
         if self.flight.is_some() {
             if level != Level::Off && self.vehicle.as_ref().is_none_or(|v| v.damage.is_none()) {
                 return Err(Failure::Failed(DamageRefused::Undescribed.to_string()));
@@ -867,24 +984,71 @@ impl DsSession {
     }
 
     pub fn repair(&mut self) -> Result<(), Failure> {
-        let f = self.flight()?;
-        let now = f.snapshot();
-        let refused = if now.maybe_armed {
-            Some(DamageRefused::Armed)
-        } else if !now.still {
-            Some(DamageRefused::Moving)
-        } else {
-            None
-        };
-        if let Some(why) = refused {
-            return Err(Failure::Failed(why.to_string()));
-        }
+        self.no_duel()?;
+        self.at_rest()?;
         self.order(|f| f.repair())
+    }
+
+    /// Hors du vol libre, un drone abîmé se remplace au départ : pas de réparation en course,
+    /// en leçon ni en duel.
+    pub fn mend(&mut self) -> Result<(), Failure> {
+        self.no_duel()?;
+        self.at_rest()?;
+        self.free_flight("Réparer sur place : en vol libre seulement")?;
+        self.order(|f| f.mend())
+    }
+
+    /// Le pilote va retourner son drone : en vol libre seulement, où rien n'est chronométré.
+    pub fn upright(&mut self) -> Result<(), Failure> {
+        // Un duel remet ses drones à l'endroit selon ses propres règles.
+        self.no_duel()?;
+        if self.flight()?.snapshot().fc.armed {
+            let why = "Désarme pour te remettre à l'endroit";
+            return Err(Failure::Failed(why.into()));
+        }
+        self.at_rest()?;
+        self.free_flight("Retourner le drone : en vol libre seulement")?;
+        let now = self.flight()?.snapshot();
+        if now.tilt <= SMALL_ANGLE {
+            return Err(Failure::Failed("Le drone est déjà à l'endroit".into()));
+        }
+        self.order(|f| f.upright())
+    }
+
+    /// Vol libre : ni chronomètre, ni leçon, ni adversaire.
+    fn free_flight(&mut self, why: &'static str) -> Result<(), Failure> {
+        let game = self.flight()?.snapshot().game;
+        let free =
+            game.is_none_or(|g| g.kind == Kind::Free && g.lesson.is_none() && g.chase.is_none());
+        if free {
+            Ok(())
+        } else {
+            Err(Failure::State(why))
+        }
+    }
+
+    /// Désarmé et immobile : le pilote peut s'approcher du drone.
+    fn at_rest(&mut self) -> Result<(), Failure> {
+        let now = self.flight()?.snapshot();
+        let refused = if now.phase == Phase::Paused {
+            DamageRefused::Paused
+        } else if now.phase != Phase::Flying {
+            DamageRefused::Settling
+        } else if now.maybe_armed {
+            DamageRefused::Armed
+        } else if !now.still {
+            DamageRefused::Moving
+        } else {
+            return Ok(());
+        };
+        Err(Failure::Failed(refused.to_string()))
     }
 
     pub fn damage(&mut self) -> Result<DsDamage, Failure> {
         let described = self.vehicle.as_ref().and_then(|v| v.damage.as_ref());
         let blade_count = described.map_or(0, |d| d.blade_count);
+        // En duel, `upright` est refusé : ne pas annoncer un geste impossible.
+        let dueling = self.dueling();
         let v = self.flight()?.snapshot();
         Ok(DsDamage {
             level: match v.damage_level {
@@ -894,6 +1058,21 @@ impl DsSession {
             },
             blade_count,
             blade_missing: v.blades,
+            motor: v.motors,
+            arm: v.arms,
+            frame: v.frame,
+            cells: v.cells,
+            strap: v.strap,
+            verdict: match v.verdict {
+                Verdict::Fit => DS_VERDICT_FIT,
+                Verdict::Field => DS_VERDICT_FIELD,
+                Verdict::Grounded => DS_VERDICT_GROUNDED,
+            },
+            overturned: if dueling {
+                0
+            } else {
+                damage::lying(v.tilt, v.still, v.fc.armed)
+            },
         })
     }
 
@@ -911,12 +1090,16 @@ impl DsSession {
         };
         Ok(DsVehicle {
             camera_pos_m: p.camera.pos_m,
-            camera_tilt_rad: p.camera.tilt_rad,
+            camera_tilt_rad: match &self.duel {
+                Some(mode) => mode.camera_deg.to_radians(),
+                None => p.camera.tilt_rad,
+            },
             camera_fov_rad: p.camera.fov_h_rad,
             diameter_m: 2.0 * reach,
             hover_rad_s: (p.body.mass_kg * gravity / (kf * air)).sqrt(),
             can_be_damaged: p.damage.is_some().into(),
-            reserved: 0,
+            cells: p.battery.cells,
+            mass_kg: p.body.mass_kg,
         })
     }
 
@@ -932,11 +1115,16 @@ impl DsSession {
     /// Repose le drone, désarmé : l'armement doit être redemandé, radio ou manette.
     pub fn reset(&mut self) -> Result<(), Failure> {
         self.order(Session::reset)?;
+        self.disarm_radio();
+        Ok(())
+    }
+
+    /// L'interrupteur devra être baissé, puis relevé.
+    fn disarm_radio(&self) {
         if let Some(r) = &*self.input.radio() {
             r.thread.force_disarm(true);
             r.thread.force_disarm(false);
         }
-        Ok(())
     }
 
     pub fn start_recording(&mut self, path: &Path) -> Result<(), Failure> {
@@ -1003,12 +1191,15 @@ impl DsSession {
             };
             self.events.push_back(event(0, kind, id.into(), &text));
         }
-        let radio = self.input.news().map(|t| event(0, DS_EVENT_RADIO, 0, &t));
+        let radio = self
+            .input
+            .news()
+            .map(|(what, t)| event(0, DS_EVENT_RADIO, what, &t));
         self.events.extend(radio);
         self.change_wind();
         // Lu avant les événements, et annoncé après : `DS_GAME_RESPAWN` efface le message affiché.
         let returned = self.bring_back();
-        let mut send_back = false;
+        let (mut send_back, mut respawned) = (false, false);
         if let Some(f) = &mut self.flight {
             let board = &mut self.board;
             let records = f.records().unwrap_or_default();
@@ -1068,8 +1259,16 @@ impl DsSession {
                 send_back = race.follow(f, &new, &mut news);
                 self.events.extend(news);
             }
+            if let Some(fight) = &mut self.fight {
+                let mut news = vec![];
+                respawned = fight.follow(f, &mut news);
+                self.events.extend(news);
+            }
             self.events
                 .extend(f.poll_records().into_iter().map(announce));
+        }
+        if respawned {
+            self.disarm_radio();
         }
         // File pleine : redemandé à l'appel suivant ; la course attend.
         if send_back
@@ -1080,8 +1279,9 @@ impl DsSession {
         }
         if returned {
             let respawning = phase(Phase::Respawning).into();
-            self.events
-                .push_back(event(0, DS_EVENT_PHASE, respawning, RETURNED));
+            let mut news = event(0, DS_EVENT_PHASE, respawning, RETURNED);
+            news.data[0] = DS_RETURN_FELL.into();
+            self.events.push_back(news);
         }
         let n = max.min(self.events.len());
         self.events.drain(..n)
@@ -1182,46 +1382,52 @@ impl DsSession {
     }
 
     pub fn radio_state(&self) -> DsRadioState {
-        let radio = self.input.radio();
-        let status = radio.as_ref().map(|r| r.thread.status());
-        let status = status.unwrap_or_default();
-        DsRadioState {
-            connected: status.connected.into(),
-            access_denied: status.access_denied.into(),
-            grabbed: status.grabbed.into(),
-            gamepad: radio.as_ref().is_some_and(|r| r.gamepad).into(),
-            owner: match status.owner {
-                Owner::Menu => DS_OWNER_MENU,
-                Owner::Drone => DS_OWNER_DRONE,
-            },
-            owner_pending: status.owner_pending.into(),
-            owner_refusal: match status.owner_refusal {
-                None => DS_REFUSAL_NONE,
-                Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
-                Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
-                Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
-            },
-            arm_block: match status.arm_block {
-                None => DS_ARM_FREE,
-                Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
-                Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
-                Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
-            },
-            has_channels: status.channels.is_some().into(),
-            channels: status.channels.unwrap_or_default(),
-            throttle_us: status.throttle_us.into(),
-            held_throttle_us: status.held_throttle_us.into(),
-            name: text(radio.as_ref().map_or("", |r| &r.name)),
-            raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
-            resume_block: match status.resume_block {
-                None => DS_RESUME_NONE,
-                Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
-                Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
-                Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
-                Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
-            },
-            resume_disarms: status.resume_disarms.into(),
+        match &*self.input.radio() {
+            Some(r) => radio_view(&r.thread.status(), r.gamepad, &r.name),
+            None => radio_view(&RadioStatus::default(), false, ""),
         }
+    }
+}
+
+fn radio_view(status: &RadioStatus, gamepad: bool, name: &str) -> DsRadioState {
+    DsRadioState {
+        connected: status.connected.into(),
+        access_denied: status.access_denied.into(),
+        grabbed: status.grabbed.into(),
+        gamepad: gamepad.into(),
+        owner: match status.owner {
+            Owner::Menu => DS_OWNER_MENU,
+            Owner::Drone => DS_OWNER_DRONE,
+        },
+        owner_pending: status.owner_pending.into(),
+        owner_refusal: match status.owner_refusal {
+            None => DS_REFUSAL_NONE,
+            Some(OwnerRefusal::NoDevice) => DS_REFUSAL_NO_DEVICE,
+            Some(OwnerRefusal::ArmSwitchNotLow) => DS_REFUSAL_ARM_SWITCH,
+            Some(OwnerRefusal::ThrottleNotAligned { .. }) => DS_REFUSAL_THROTTLE,
+        },
+        arm_block: match status.arm_block {
+            None => DS_ARM_FREE,
+            Some(ArmBlock::Forced) => DS_ARM_FORCED_OFF,
+            Some(ArmBlock::SwitchMustGoLow) => DS_ARM_SWITCH_LOW_FIRST,
+            Some(ArmBlock::ThrottleNotLow) => DS_ARM_THROTTLE_NOT_LOW,
+        },
+        has_channels: status.channels.is_some().into(),
+        channels: status.channels.unwrap_or_default(),
+        throttle_us: status.throttle_us.into(),
+        held_throttle_us: status.held_throttle_us.into(),
+        name: text(name),
+        raw_axes: std::array::from_fn(|i| status.raw.axis(i as u16)),
+        resume_block: match status.resume_block {
+            None => DS_RESUME_NONE,
+            Some(ResumeBlock::NoDevice) => DS_RESUME_NO_DEVICE,
+            Some(ResumeBlock::Throttle) => DS_RESUME_THROTTLE,
+            Some(ResumeBlock::ArmSwitch) => DS_RESUME_ARM_SWITCH,
+            Some(ResumeBlock::Sticks) => DS_RESUME_STICKS,
+        },
+        resume_disarms: status.resume_disarms.into(),
+        pause_presses: status.pause_presses,
+        respawn_presses: status.respawn_presses,
     }
 }
 
@@ -1231,6 +1437,7 @@ impl Drop for DsSession {
         if let Some(race) = self.race.take() {
             race.close();
         }
+        self.fight = None;
         if let Some((_, t)) = self.loading.take() {
             let _ = t.join();
         }
@@ -1242,18 +1449,21 @@ const NO_MODE: Failure = Failure::State("Aucun mode de jeu choisi");
 const NO_AIR: &str = "Pas d'air : aucune hélice ne peut pousser";
 
 fn fits(drone: &DroneParams, env: &Environment) -> Result<(), Failure> {
-    check_air(drone, env).map_err(|e| Failure::Failed(e.to_string()))
+    check_air(drone, env).map_err(|e| Failure::Known(DS_ERROR_AIR, e.to_string()))
 }
 
 fn check_wind(planet: &Planet, scenario: &Scenario) -> Result<(), Failure> {
     let checked = planet.check_wind(scenario);
-    checked.map_err(|e| Failure::Failed(e.to_string()))
+    checked.map_err(|e| Failure::Known(DS_ERROR_WIND, e.to_string()))
 }
 
 /// Les adversaires volent toujours dans l'air de la Terre, et les leçons sont écrites pour elle.
 fn check_play(planet: &Planet, play: &Play) -> Result<(), Failure> {
     let why = match play {
-        Play::Lesson(_) => "Les leçons se volent sur Terre".into(),
+        Play::Lesson(_) => {
+            let why = "Les leçons se volent sur Terre".into();
+            return Err(Failure::Known(DS_ERROR_LESSON, why));
+        }
         Play::Mode(m) if m.kind == Kind::Versus => "Les adversaires ne volent que sur Terre".into(),
         Play::Mode(m) if m.kind == Kind::Race && planet.rho_kg_m3 == 0.0 => {
             format!("{NO_AIR}. Choisir le vol libre")
@@ -1327,7 +1537,18 @@ pub fn damage_level(level: u32) -> Result<Level, Failure> {
 /// Le dernier record battu arrive par l'état du jeu ; ici, pour l'annoncer.
 fn announce(news: RecordNews) -> DsEvent {
     match news {
-        RecordNews::Note(why) => event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why),
+        RecordNews::Note(note, why) => {
+            let mut out = event(0, DS_EVENT_RECORD, DS_RECORD_NOTE.into(), &why);
+            out.data[0] = f64::from(match note {
+                Note::File => DS_NOTE_FILE,
+                Note::Unsaved => DS_NOTE_UNSAVED,
+                Note::SlowDisk => DS_NOTE_SLOW_DISK,
+                Note::Slowed => DS_NOTE_SLOWED,
+                Note::NoGhost => DS_NOTE_NO_GHOST,
+                Note::Device => DS_NOTE_DEVICE,
+            });
+            out
+        }
         RecordNews::Beaten { what, ns, ranked } => {
             let what = match what {
                 Best::Lap => DS_RECORD_LAP,
@@ -1433,7 +1654,9 @@ fn convert(e: &Event, board: &Board) -> DsEvent {
         EventKind::Phase(p) => make(DS_EVENT_PHASE, phase(*p).into(), ""),
         EventKind::Unstable(p) => {
             let why = "Calcul du vol impossible (valeur infinie) : drone remis au départ";
-            make(DS_EVENT_PHASE, phase(*p).into(), why)
+            let mut out = make(DS_EVENT_PHASE, phase(*p).into(), why);
+            out.data[0] = DS_RETURN_UNSTABLE.into();
+            out
         }
         EventKind::Impact(i) => {
             let (p, n) = (i.point, i.normal);
@@ -1591,6 +1814,7 @@ mod tests {
         };
         let e = convert(&e, &Board::default());
         assert_eq!((e.kind, e.object), (DS_EVENT_PHASE, 4));
+        assert_eq!(e.data[0], f64::from(DS_RETURN_UNSTABLE));
         assert!(e.text.starts_with("Calcul du vol impossible".as_bytes()));
     }
 
@@ -1634,6 +1858,18 @@ mod tests {
         assert_eq!(flat.bottom_z, f64::NEG_INFINITY);
     }
 
+    /// Les interrupteurs Pause et Réapparition de la radio arrivent jusqu'au jeu.
+    #[test]
+    fn the_radio_switches_reach_the_game() {
+        let status = RadioStatus {
+            pause_presses: 3,
+            respawn_presses: 5,
+            ..Default::default()
+        };
+        let seen = radio_view(&status, false, "");
+        assert_eq!((seen.pause_presses, seen.respawn_presses), (3, 5));
+    }
+
     #[test]
     fn long_text_is_cut_between_characters() {
         assert_eq!(&text::<8>("ééééé"), "ééé\0\0".as_bytes());
@@ -1643,7 +1879,7 @@ mod tests {
     #[test]
     fn each_choice_brings_its_own_settings() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let mut s = DsSession::new(None);
@@ -1682,7 +1918,7 @@ mod tests {
     #[test]
     fn rivals_feel_the_wind_around_the_same_walls() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let theirs = drone_runtime::catalog::ContentCatalog::open(&base).unwrap();
@@ -1723,6 +1959,7 @@ mod tests {
             workdir: "w".into(),
             seed: 1,
             level: DS_LEVEL_GOOD,
+            cone: 0,
         });
         assert!(s.rivals_weather(Some(&mine)).is_ok());
         let mut storm = mine.setup().clone();
@@ -1736,7 +1973,7 @@ mod tests {
     #[test]
     fn the_wind_of_a_map_replaces_the_asked_shelter() {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/etherfpv.base");
-        let Ok(catalog) = DsCatalog::open(&base, None) else {
+        let Ok(catalog) = DsCatalog::open(&base, None, None) else {
             panic!("catalogue de base refusé")
         };
         let load = |s: &mut DsSession, decor: &[u8]| {
