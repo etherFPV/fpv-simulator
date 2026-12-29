@@ -17,7 +17,7 @@ But : attraper les vraies erreurs sans ralentir le développement.
 | Complet : `scripts/verifier.sh complet` | fin de tâche, avec le vrai Betaflight | 5 min |
 | Mesures : `scripts/verifier.sh mesures` | après un « complet » INCOMPLET, sur le même commit | 2 min |
 
-Si seul le C++ du jeu a changé depuis un contrôle réussi dans la même copie, le niveau rapide ne refait pas Rust. Le niveau complet refait toujours tout.
+Si seuls le C++ du jeu ou des textes (`docs/superpowers`, `docs/etudes`, `docs/decisions.md`, `docs/tests.md`) ont changé depuis un contrôle réussi dans la même copie, le niveau rapide ne refait pas Rust. Le niveau complet refait toujours tout.
 
 Au niveau complet, les vols de `api-c-vol` tournent ensemble, un programme et un réseau isolé par vol, et le script dit lequel a échoué.
 

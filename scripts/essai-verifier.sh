@@ -45,7 +45,7 @@ controle 'echo "        FAIL [   0.1s] (1/2) crate-a mod::un"; exit 100' && rate
 [ "$("$D/scripts/productivite.sh" | grep -c 'REVIENT 2 fois : crate-a mod::un ')" = 1 ] || rate "retour non montré"
 [ "$("$D/scripts/productivite.sh" | grep -c REVIENT)" = 1 ] || rate "retour montré à tort"
 
-# Seul le C++ du jeu change après une réussite : Rust n'est pas refait. Autre fichier, ou aucune réussite : il l'est.
+# Seuls le C++ du jeu ou des documents changent après une réussite : Rust n'est pas refait. Autre fichier, ou aucune réussite : il l'est.
 RATE='exit 100'
 controle "$RATE" && rate "échec oublié : Rust doit être refait"
 controle true || rate "contrôle réussi refusé"
@@ -55,6 +55,13 @@ echo 'UE_CLOG(Lire(), LogDroneSim, Display, TEXT("a"));' >"$D/Source/a"
 controle "$RATE" && rate "C++ non contrôlé"
 : >"$D/Source/a"
 : >"$D/Plugins/X/Source/a"
+# Documents : les textes ne comptent pas, les fiches lues par un essai comptent.
+mkdir -p "$D/docs/superpowers/plans" "$D/docs/formation-a2"
+echo x | tee "$D/docs/decisions.md" >"$D/docs/superpowers/plans/a.md"
+controle "$RATE" || rate "seul un document a changé : Rust refait"
+echo x >"$D/docs/formation-a2/fiche.toml"
+controle "$RATE" && rate "fiche lue par un essai Rust non contrôlée"
+rm -r "$D/docs"
 echo x >"$D/rust/nouveau"
 controle "$RATE" && rate "fichier Rust nouveau non contrôlé"
 PREUVES="$D/.git/controles.txt"
