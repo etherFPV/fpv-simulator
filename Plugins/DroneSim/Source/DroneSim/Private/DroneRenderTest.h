@@ -12,6 +12,8 @@ class UCameraComponent;
 class FDroneRenderTest
 {
 public:
+	FDroneRenderTest();
+	~FDroneRenderTest();
 	/** Place la caméra et retient la durée de l'image. Vrai quand la mesure est finie et écrite. */
 	/** `Route` : points d'un parcours d'intérieur, en mètres, suivis en boucle ; vide dehors. */
 	bool Tick(AActor& Eye, const UCameraComponent& Camera, const FBox& Scenery, const TArray<FVector>& Route);
@@ -33,4 +35,23 @@ private:
 	bool bCaptured[2] = {};
 	TArray<double> Frames;
 	TArray<double> Gpu;
+
+	/** Une image de plus de 20 ms, et ce qui l'a retenue : temps des fils d'Unreal et ramasse-miettes, en ms. */
+	struct FLong
+	{
+		double At, Ms, Game, GameWait, Render, Rhi, Swap, Garbage;
+		/** Temps où un fil prêt attendait un cœur libre, pris par un autre programme ou un autre fil. */
+		double Queue[3];
+	};
+	/** Attente d'un cœur depuis l'appel d'avant, en ms : fil du jeu, fils d'affichage, somme des autres. Linux seulement. */
+	void ReadQueues(double (&Out)[3]);
+	struct FThread
+	{
+		int File, Kind;
+		uint64 Waited;
+	};
+	TArray<FThread> Threads;
+	TArray<FLong> Long;
+	double GarbageStart = 0, GarbageMs = 0;
+	FDelegateHandle GarbageBefore, GarbageAfter;
 };

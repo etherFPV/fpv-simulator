@@ -177,8 +177,8 @@ Indépendante du reste, à faire en premier. Vu dans le paquet Shipping : « Car
 - [ ] Le dossier du jeu ne change pas. Records retrouvés après réinstallation, dès que le jeu les utilise.
 
 ## Tâche P5, obligatoire avant toute version publique : fermer `Saved/Paks`
-- [ ] Chercher comment retirer ce dossier de ceux que le moteur précompilé lit au démarrage. Essai en Shipping : le cube d'essai non signé ne doit plus être chargé.
-- [ ] Si c'est impossible : signature d'Unreal obligatoire avant toute version publique, et le dire à l'utilisateur.
+- [x] Fermé (décision 94) : au tout début du démarrage, `Source/DroneSimul/DroneSimul.cpp` donne au moteur le chemin des seuls conteneurs livrés. Essai `saved-paks` en Shipping : les textes du menu remplacés avant, intacts après.
+- [x] Sans objet, car c'est possible : signature d'Unreal obligatoire avant toute version publique, et le dire à l'utilisateur.
 
 # Étape 4 : première extension gratuite, « Plein air »
 Identifiant `etherfpv.plein-air`, version `1.0.0`, CC BY 4.0, sources dans `extensions/etherfpv.plein-air/`. Gratuite pour toujours.

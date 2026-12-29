@@ -11,6 +11,7 @@ public class DroneSimul : ModuleRules
 		// Les autres extensions sont livrées à part.
 		if (Target.Type == TargetType.Game)
 		{
+			PrivateDependencyModuleNames.Add("PakFile");
 			foreach (string Dossier in new[] { "Simulateur", "Betaflight", "extensions/etherfpv.base" })
 			{
 				RuntimeDependencies.Add("$(ProjectDir)/" + Dossier + "/...", StagedFileType.NonUFS);
