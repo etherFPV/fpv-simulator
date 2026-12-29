@@ -66,6 +66,8 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	/** Prolonge le sol jusqu'à l'horizon, dehors, sans collision. Rend la matière du lointain, à teinter ; nul sans décor installé. */
 	class UMaterialInstanceDynamic* AddHorizon();
+	/** Selon `DroneSim.Horizon` et la carte : une forêt cache déjà le sien. */
+	bool WantsHorizon() const;
 	/** Départ, puis portiques dans l'ordre du parcours, en mètres. */
 	TArray<FVector> GetRoute() const;
 

@@ -82,7 +82,7 @@ Dans le jeu, `scripts/unreal.sh essai-lecon a2`, le 28/12/2026 [Mesuré, un vol 
 - la vitesse est affichée en km/h seulement : les consignes donnent aussi les km/h ;
 - le conseil de l'arrêt dit que 25 m est une limite supposée, pas une règle ;
 - au départ, la personne est dans l'image, à gauche de la manche à air ; à 55 m, elle est petite, une trentaine de points de haut : le cercle des 30 m au sol la rendrait plus lisible ;
-- à 50 m de haut, tout est noir sous l'horizon : la carte s'arrête à 150 m et le sol prolongé (`DroneSim.Horizon`) est coupé par défaut. Connu, non corrigé ici.
+- à 50 m de haut, tout est noir sous l'horizon : la carte s'arrête à 150 m et le sol prolongé (`DroneSim.Horizon`) était coupé par défaut. Corrigé le 29/12/2026 : allumé hors des forêts.
 
 Ce qui manque encore, et qui est dit à l'élève : la fiche dans le jeu, la distance à la personne et le cercle des 30 m, le chiffre mesuré au bilan. Aucun écran du jeu ne dit encore que ces vols ne remplacent ni l'examen ni l'autoformation : c'est écrit dans les fiches, hors du jeu, jusqu'à l'étape 2.
 

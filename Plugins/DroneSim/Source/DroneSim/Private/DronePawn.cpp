@@ -37,8 +37,6 @@
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
 
-static TAutoConsoleVariable<bool> CVarHorizon(TEXT("DroneSim.Horizon"), false, TEXT("Prolonge le sol jusqu'à l'horizon. Lu au début du vol. Coupé tant que son coût dépasse 0,3 ms."));
-
 /** Bornes d'exposition dans une maison : pièce sombre, puis pièce bien éclairée. */
 static constexpr float IndoorExposure[2] = { 2, 8 };
 /** Sous les arbres, l'exposition automatique éclaircit jusqu'à délaver l'image. Réglé à l'œil, supposé. */
@@ -852,7 +850,7 @@ void ADroneGameMode::StartPlay()
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_ECLAIRAGE %s"), bIndoors ? TEXT("lampes") : TEXT("soleil"));
 		Lowest = Map->GetComponentsBoundingBox(/*bNonColliding=*/true).Min.Z;
 		// Un autre monde a son propre sol lointain.
-		Far = bIndoors || Other || !CVarHorizon.GetValueOnGameThread() ? nullptr : Map->AddHorizon();
+		Far = bIndoors || Other || !Map->WantsHorizon() ? nullptr : Map->AddHorizon();
 	}
 	else
 	{
