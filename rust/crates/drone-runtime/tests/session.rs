@@ -56,8 +56,13 @@ impl Flight {
 
     /// Comme dans le jeu : Betaflight isolé, 5761 rendu à cet ordinateur.
     fn start_hidden(name: &str) -> Self {
+        Self::start_plugged(name, false)
+    }
+
+    fn start_plugged(name: &str, bench: bool) -> Self {
         let start = Start {
             configurator: true,
+            bench,
             ..Start::default()
         };
         let own = Network::own().unwrap();
@@ -1522,4 +1527,34 @@ fn after_a_field_repair_the_same_betaflight_takes_off_again() {
     assert!(dead_top < 0.5 && dead_spin < 50.0);
     assert!(armed.fc.armed, "{}", reasons(&armed));
     assert!(top > 1.0, "{top} m");
+}
+
+/// USB branché, batterie débranchée : Betaflight commande, rien ne tourne. Hors de l'établi, les mêmes
+/// manches font décoller.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn on_the_bench_an_armed_drone_never_turns_a_motor() {
+    let mut f = Flight::start_plugged("etabli", true);
+    let ready = |s: &Snapshot, _: &[EventKind]| s.fc.seq > 0 && s.fc.blocks.is_empty();
+    for round in 0..2 {
+        assert!(f.wait(20.0, ready), "{round} : {:?}", f.seen);
+        let before = f.session.snapshot().poses[7].position;
+        f.set(Some(sticks(4, 2000, 1000)));
+        assert!(f.wait(3.0, |s, _| s.fc.armed), "{round}");
+        f.set(Some(sticks(4, 2000, 1800)));
+        let turned = |s: &Snapshot, _: &[EventKind]| {
+            s.motor_cmd != [0.0; 4] || s.poses[7].position.distance(before) > 0.01
+        };
+        assert!(!f.wait(1.5, turned), "{round} : {:?}", f.session.snapshot());
+        let s = *f.session.snapshot();
+        assert!(s.fc.armed && s.asked.iter().all(|m| *m > 0.3), "{s:?}");
+        // Régler, enregistrer : l'établi reste un établi après la relance.
+        f.set(Some(sticks(4, 1000, 1000)));
+        assert!(f.wait(3.0, |s, _| !s.fc.armed));
+        f.save(&[&format!("set roll_expo = {}", 30 + round)]);
+        // Jusque-là, l'état lu date d'avant la relance.
+        assert!(f.wait(20.0, phase(Phase::Flying)), "{:?}", f.seen);
+    }
+    assert!(f.wait(20.0, ready), "{:?}", f.seen);
+    assert_eq!(ask("roll_expo").as_deref(), Some("31"));
 }

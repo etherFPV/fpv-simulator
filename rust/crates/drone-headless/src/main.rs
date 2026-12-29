@@ -353,6 +353,7 @@ fn start_at(
             weather,
             game: place.game,
             configurator: o.configurator,
+            ..Start::default()
         },
         profile,
         Box::new(pilot),

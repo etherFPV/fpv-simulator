@@ -106,6 +106,8 @@ pub struct Start {
     /// Laisse Betaflight Configurator entrer, depuis cet ordinateur seulement, dans un réseau isolé.
     /// Sans effet dans [`Network::Shared`], où il entre toujours.
     pub configurator: bool,
+    /// Établi : USB branché, batterie débranchée. Betaflight commande, aucun moteur ne tourne.
+    pub bench: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,6 +167,8 @@ pub struct Snapshot {
     pub used_mah: f64,
     /// Commandes des moteurs, de 0 à 1.
     pub motor_cmd: [f64; 4],
+    /// Ce que Betaflight demande, même quand les moteurs n'ont pas de courant.
+    pub asked: [f32; 4],
     pub alert: BatteryAlert,
     pub damage_level: Level,
     /// Interrupteur levé ou moteurs commandés, même si Betaflight refuse d'armer.
@@ -281,6 +285,7 @@ impl Session {
             weather,
             game,
             configurator,
+            bench,
         }: Start,
         profile: Option<ProfileSetup>,
         rc: Box<dyn RcSource>,
@@ -311,6 +316,7 @@ impl Session {
             current_a: 0.0,
             used_mah: 0.0,
             motor_cmd: [0.0; 4],
+            asked: [0.0; 4],
             alert: BatteryAlert::None,
             damage_level: sim.damage().level(),
             maybe_armed: false,
@@ -340,6 +346,7 @@ impl Session {
             view: first,
             network: Network::Shared,
             configurator,
+            bench,
             paths: config.betaflight,
             rc,
             sim,
@@ -730,6 +737,7 @@ struct Worker {
     view: Snapshot,
     network: Network,
     configurator: bool,
+    bench: bool,
     paths: SitlPaths,
     rc: Box<dyn RcSource>,
     sim: Sim,
@@ -885,6 +893,7 @@ impl Worker {
                 // Déjà « au départ », la phase ne change pas : personne d'autre ne la réveillerait.
                 watcher.suspend(false);
                 silence.relaunched(asked);
+                self.view.asked = [0.0; 4];
                 self.old_report = fc.read().seq;
                 self.obey(SimCommand::Restarted);
                 self.shared.priorities[1].store(level(sitl.priority()), Relaxed);
@@ -893,6 +902,9 @@ impl Worker {
             }
 
             let motors = silence.believed(motors);
+            if let Some(asked) = motors {
+                self.view.asked = asked;
+            }
             let last = *fc.read();
             let fresh = last.seq != fc_seq;
             fc_seq = last.seq;
@@ -914,8 +926,10 @@ impl Worker {
                 // Sans voies, Betaflight refuse d'armer, quel que soit son réglage.
                 channels = None;
             }
+            // Batterie débranchée : l'ordre arrive, le courant manque.
+            let powered = motors.map(|m| if self.bench { [0.0; 4] } else { m });
             let input = TickInput {
-                motors,
+                motors: powered,
                 rc: channels,
                 estimated_tilt: fresh.then_some(report.estimated_tilt),
             };
