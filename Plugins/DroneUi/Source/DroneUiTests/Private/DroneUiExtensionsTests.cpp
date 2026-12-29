@@ -276,7 +276,7 @@ bool FDroneUiExtensionsHomeTest::RunTest(const FString&)
 	}
 	M.Do(Back, Keys);
 	M.Do(Down, Keys);
-	M.Do(Accept, Keys);
+	DroneUiToPreFlight(M);
 	for (int32 i = 0; i < DroneUiChoiceRows; ++i)
 	{
 		M.Do(Down, Keys);

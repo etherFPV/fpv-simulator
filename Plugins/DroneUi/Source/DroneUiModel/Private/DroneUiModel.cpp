@@ -92,11 +92,13 @@ void FDroneUiModel::Refresh()
 	}
 	// Relu après l'atelier : même drone, autre montage.
 	Lists.Append({ FMath::RoundToInt32(1000 * Drone().Mass), Drone().Cells, (int32)Drone().bCheckFailed });
-	if (Lists != Seen)
+	const bool bRelisted = Lists != Seen;
+	if (bRelisted)
 	{
 		Seen = MoveTemp(Lists);
 		++Changes;
 	}
+	SyncHangar(bRelisted);
 	// Le verdict ne dépend que de ce qui est compté ci-dessus, sauf les records, dont la réponse vient d'elle-même.
 	if (Changes == JudgedAt && !bReading)
 	{
@@ -322,6 +324,8 @@ int32 FDroneUiModel::RowCount() const
 		return Entries.Num();
 	case EDroneUiScreen::PreFlight:
 		return DroneUiChoiceRows + 1;
+	case EDroneUiScreen::Hangar:
+		return DroneUiHangarRows;
 	case EDroneUiScreen::Settings:
 		return DroneUiSettings + DroneUiMoreScreens;
 	case EDroneUiScreen::Pause:
@@ -329,6 +333,45 @@ int32 FDroneUiModel::RowCount() const
 	default:
 		return 0;
 	}
+}
+
+TArray<FString> FDroneUiModel::ContentNames(EDroneUiRow Row) const
+{
+	TArray<FString> Out;
+	if (Row == EDroneUiRow::World)
+	{
+		Out.Add(Texts.Get(TEXT("vol.monde.terre")));
+	}
+	for (const FDroneUiContent* One : Contents(Row))
+	{
+		FString Name = NameOf(*One);
+		if (One->State != EDroneUiContent::Available)
+		{
+			Name = Texts.Get(One->State == EDroneUiContent::Missing ? TEXT("vol.manquant") : TEXT("vol.refuse"), { { TEXT("nom"), Name } });
+		}
+		if (Row == EDroneUiRow::Map && !static_cast<const FDroneUiMap*>(One)->bValidated)
+		{
+			Name = Texts.Get(TEXT("vol.non_controlee"), { { TEXT("nom"), Name } });
+		}
+		if (Row == EDroneUiRow::World)
+		{
+			Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
+		}
+		if (Row == EDroneUiRow::Drone && !static_cast<const FDroneUiDrone*>(One)->bCalibrated)
+		{
+			Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
+		}
+		if (Row == EDroneUiRow::Weather && !static_cast<const FDroneUiWeather*>(One)->IsCalm())
+		{
+			Name = Texts.Get(TEXT("vol.turbulence"), { { TEXT("nom"), Name } });
+		}
+		if (One->bCommunity)
+		{
+			Name = Texts.Get(TEXT("vol.communaute"), { { TEXT("nom"), Name } });
+		}
+		Out.Add(Name);
+	}
+	return Out;
 }
 
 TArray<FString> FDroneUiModel::Options(int32 Row) const
@@ -346,6 +389,10 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 		static const TCHAR* Values[DroneUiSettings][2] = { { TEXT("reglages.theme.nuit"), TEXT("reglages.theme.jour") }, { TEXT("reglages.langue.fr"), TEXT("reglages.langue.en") } };
 		return { Texts.Get(Values[Row][0]), Texts.Get(Values[Row][1]) };
 	}
+	if (Current == EDroneUiScreen::Hangar)
+	{
+		return Row == (int32)EDroneUiHangar::Drone ? ContentNames(EDroneUiRow::Drone) : TArray<FString>();
+	}
 	if (Current != EDroneUiScreen::PreFlight)
 	{
 		return {};
@@ -354,44 +401,13 @@ TArray<FString> FDroneUiModel::Options(int32 Row) const
 	{
 	case EDroneUiRow::World:
 	case EDroneUiRow::Map:
-	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
+		return ContentNames((EDroneUiRow)Row);
+	case EDroneUiRow::Drone:
 	{
-		TArray<FString> Out;
-		if ((EDroneUiRow)Row == EDroneUiRow::World)
-		{
-			Out.Add(Texts.Get(TEXT("vol.monde.terre")));
-		}
-		for (const FDroneUiContent* One : Contents((EDroneUiRow)Row))
-		{
-			FString Name = NameOf(*One);
-			if (One->State != EDroneUiContent::Available)
-			{
-				Name = Texts.Get(One->State == EDroneUiContent::Missing ? TEXT("vol.manquant") : TEXT("vol.refuse"), { { TEXT("nom"), Name } });
-			}
-			if ((EDroneUiRow)Row == EDroneUiRow::Map && !static_cast<const FDroneUiMap*>(One)->bValidated)
-			{
-				Name = Texts.Get(TEXT("vol.non_controlee"), { { TEXT("nom"), Name } });
-			}
-			if ((EDroneUiRow)Row == EDroneUiRow::World)
-			{
-				Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
-			}
-			if ((EDroneUiRow)Row == EDroneUiRow::Drone && !static_cast<const FDroneUiDrone*>(One)->bCalibrated)
-			{
-				Name = Texts.Get(TEXT("vol.non_cale"), { { TEXT("nom"), Name } });
-			}
-			if ((EDroneUiRow)Row == EDroneUiRow::Weather && !static_cast<const FDroneUiWeather*>(One)->IsCalm())
-			{
-				Name = Texts.Get(TEXT("vol.turbulence"), { { TEXT("nom"), Name } });
-			}
-			if (One->bCommunity)
-			{
-				Name = Texts.Get(TEXT("vol.communaute"), { { TEXT("nom"), Name } });
-			}
-			Out.Add(Name);
-		}
-		return Out;
+		// Choisi sur l'écran d'avant : ici, il se lit.
+		const FDroneUiContent* One = Find(EDroneUiRow::Drone);
+		return One ? TArray<FString>{ ContentNames(EDroneUiRow::Drone)[Contents(EDroneUiRow::Drone).IndexOfByKey(One)] } : TArray<FString>();
 	}
 	case EDroneUiRow::Look:
 	{
@@ -437,6 +453,10 @@ int32 FDroneUiModel::Rank(int32 Row) const
 	{
 		return (EDroneUiSetting)Row == EDroneUiSetting::Theme ? !Pilot.bNight : Pilot.Language == TEXT("en");
 	}
+	if (Current == EDroneUiScreen::Hangar)
+	{
+		return Row == (int32)EDroneUiHangar::Drone ? Contents(EDroneUiRow::Drone).IndexOfByKey(Find(EDroneUiRow::Drone)) : 0;
+	}
 	switch ((EDroneUiRow)Row)
 	{
 	case EDroneUiRow::World:
@@ -445,8 +465,9 @@ int32 FDroneUiModel::Rank(int32 Row) const
 		const int32 At = Contents(EDroneUiRow::World).IndexOfByKey(Find(EDroneUiRow::World));
 		return Pilot.Choice.World.IsEmpty() ? 0 : At == INDEX_NONE ? INDEX_NONE : At + 1;
 	}
-	case EDroneUiRow::Map:
 	case EDroneUiRow::Drone:
+		return Find(EDroneUiRow::Drone) ? 0 : INDEX_NONE;
+	case EDroneUiRow::Map:
 	case EDroneUiRow::Weather:
 		return Contents((EDroneUiRow)Row).IndexOfByKey(Find((EDroneUiRow)Row));
 	case EDroneUiRow::Look:
@@ -482,15 +503,17 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 		}
 		return;
 	}
+	if (Current == EDroneUiScreen::Hangar)
+	{
+		Pilot.Choice.Drone = Contents(EDroneUiRow::Drone)[To]->Id;
+		return;
+	}
 	switch ((EDroneUiRow)Row)
 	{
 	case EDroneUiRow::World:
 		Pilot.Choice.World = To == 0 ? FString() : Contents(EDroneUiRow::World)[To - 1]->Id;
 		break;
 	case EDroneUiRow::Map:
-		ChooseMap(Contents(EDroneUiRow::Map)[To]->Id);
-		break;
-	case EDroneUiRow::Drone:
 	case EDroneUiRow::Weather:
 		ChosenId((EDroneUiRow)Row) = Contents((EDroneUiRow)Row)[To]->Id;
 		break;
@@ -527,26 +550,6 @@ void FDroneUiModel::SetRank(int32 Row, int32 To)
 		break;
 	}
 	Follow();
-}
-
-void FDroneUiModel::ChooseMap(const FString& Id)
-{
-	FString& Mine = Pilot.Choice.Drone;
-	// Carte partie avec son extension : ce drone était peut-être le sien, pas celui du pilote.
-	if (Find(EDroneUiRow::Map) && Mine != Map().Drone)
-	{
-		Pilot.OwnDrone = Mine;
-	}
-	Pilot.Choice.Map = Id;
-	const FString& Advised = Map().Drone;
-	if (Backend->Drones().ContainsByPredicate([&](const FDroneUiDrone& D) { return D.Id == Advised && D.State == EDroneUiContent::Available; }))
-	{
-		Mine = Advised;
-	}
-	else if (!Pilot.OwnDrone.IsEmpty())
-	{
-		Mine = Pilot.OwnDrone;
-	}
 }
 
 void FDroneUiModel::SetLanguage(const FString& Language)
@@ -667,7 +670,7 @@ void FDroneUiModel::Accept()
 		switch (Entries[Selected()])
 		{
 		case EDroneUiEntry::Fly:
-			Open(EDroneUiScreen::PreFlight);
+			Open(EDroneUiScreen::Hangar);
 			break;
 		case EDroneUiEntry::Lessons:
 			School = MakeShared<FDroneUiLessonsModel>(Backend, Texts, Pilot);
@@ -736,7 +739,15 @@ void FDroneUiModel::Accept()
 	{
 		BeforeEdit.Reset();
 	}
-	else if (Current == EDroneUiScreen::Settings || (EDroneUiRow)Selected() != EDroneUiRow::Go)
+	else if (Current == EDroneUiScreen::Hangar && Selected() != (int32)EDroneUiHangar::Drone)
+	{
+		HangarAccept();
+	}
+	else if (Current == EDroneUiScreen::PreFlight && (EDroneUiRow)Selected() == EDroneUiRow::Drone)
+	{
+		Open(EDroneUiScreen::Hangar);
+	}
+	else if (Current != EDroneUiScreen::PreFlight || (EDroneUiRow)Selected() != EDroneUiRow::Go)
 	{
 		if (Options(Selected()).Num() > (Rank(Selected()) == INDEX_NONE ? 0 : 1))
 		{
@@ -825,7 +836,7 @@ void FDroneUiModel::Back()
 	}
 	else if (Current != EDroneUiScreen::Home)
 	{
-		Open(EDroneUiScreen::Home);
+		Open(Current == EDroneUiScreen::PreFlight ? EDroneUiScreen::Hangar : EDroneUiScreen::Home);
 	}
 }
 
@@ -834,6 +845,8 @@ void FDroneUiModel::Open(EDroneUiScreen Screen)
 	++Changes;
 	Current = Screen;
 	Stuck.Reset();
+	bFromHangar &= IsMore() && Screen != EDroneUiScreen::Problems;
+	PreparedFor.Reset();
 	// Une radio est réservée tant que ces deux écrans la lisent : la rendre avant un vol.
 	if (const bool bKeep = Screen == EDroneUiScreen::Controls || Screen == EDroneUiScreen::Wizard; bKeep != bControls)
 	{
@@ -914,7 +927,7 @@ void FDroneUiModel::Click(int32 Row)
 		return;
 	}
 	Hover(Row);
-	const bool bValue = Options(Selected()).Num() > 0;
+	const bool bValue = Options(Selected()).Num() > 0 && !(Current == EDroneUiScreen::PreFlight && (EDroneUiRow)Selected() == EDroneUiRow::Drone);
 	Do(bValue ? EDroneUiAction::Right : EDroneUiAction::Accept, EDroneUiInput::Mouse);
 }
 
@@ -1064,6 +1077,8 @@ FString FDroneUiModel::Title() const
 	{
 	case EDroneUiScreen::PreFlight:
 		return Texts.Get(TEXT("vol.titre"));
+	case EDroneUiScreen::Hangar:
+		return Texts.Get(TEXT("hangar.titre"));
 	case EDroneUiScreen::Settings:
 		return Texts.Get(TEXT("reglages.titre"));
 	case EDroneUiScreen::Pause:
@@ -1118,6 +1133,10 @@ FString FDroneUiModel::Subtitle() const
 	if (Current == EDroneUiScreen::PreFlight)
 	{
 		return Texts.Get(Drone().bCheckFailed ? TEXT("vol.verification_ratee") : TEXT("vol.sous_titre"));
+	}
+	if (Current == EDroneUiScreen::Hangar)
+	{
+		return HangarSubtitle();
 	}
 	if (Current == EDroneUiScreen::Settings)
 	{
@@ -1197,12 +1216,15 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 	for (int32 i = 0; i < RowCount(); ++i)
 	{
 		FRow& Row = Out.AddDefaulted_GetRef();
-		Row.Label = IsMore() ? MoreLabel(i) : Texts.Get(Current == EDroneUiScreen::Settings ? SettingLabels[i] : FlightLabels[i]);
-		const bool bContent = Current == EDroneUiScreen::PreFlight && MakeArrayView(ContentRows).Contains((EDroneUiRow)i);
+		const bool bHangar = Current == EDroneUiScreen::Hangar;
+		// Ligne d'un contenu du catalogue, quel que soit l'écran qui la montre.
+		const EDroneUiRow Kind = bHangar ? EDroneUiRow::Drone : (EDroneUiRow)i;
+		Row.Label = IsMore() ? MoreLabel(i) : bHangar ? HangarLabel(i) : Texts.Get(Current == EDroneUiScreen::Settings ? SettingLabels[i] : FlightLabels[i]);
+		const bool bContent = bHangar ? i == (int32)EDroneUiHangar::Drone : Current == EDroneUiScreen::PreFlight && MakeArrayView(ContentRows).Contains(Kind);
 		const TArray<FString> All = Options(i);
 		if (!All.Num() && !bContent)
 		{
-			Row.Value = Current == EDroneUiScreen::PreFlight ? FString() : MoreValue(i);
+			Row.Value = Current == EDroneUiScreen::PreFlight ? FString() : bHangar ? HangarValue(i) : MoreValue(i);
 			Row.Count = HoldEnd && i == Selected() ? Texts.Get(TEXT("commun.tenu")) : Current == EDroneUiScreen::Details && i < RowCount() - 1 ? ShopSource() : FString();
 			continue;
 		}
@@ -1218,7 +1240,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		else
 		{
 			// Seul l'identifiant reste d'un contenu disparu.
-			const FString& Id = ChosenId((EDroneUiRow)i);
+			const FString& Id = ChosenId(Kind);
 			Row.Value = Id.IsEmpty() ? Texts.Get(TEXT("commun.vide")) : Texts.Get(TEXT("vol.manquant"), { { TEXT("nom"), DroneUiShortName(FPaths::GetCleanFilename(Id)) } });
 		}
 		if (IsEditing() && i == Selected())
@@ -1280,15 +1302,18 @@ FString FDroneUiModel::Effect() const
 		}
 		// Les vols de contrôle ont eu lieu sur Terre.
 		const FString Elsewhere = Map().bValidated && !Pilot.Choice.World.IsEmpty() ? Texts.Get(TEXT("effet.carte.monde")) : FString();
+		// Conseillé, jamais imposé.
+		const FString Better = OtherDrone();
+		const FString Advice = Better.IsEmpty() ? FString() : Better + TEXT(". ");
 		if (!Map().bKnown)
 		{
-			return Texts.Get(Map().bValidated ? TEXT("effet.contenu") : TEXT("effet.contenu.non_controle"), { { TEXT("id"), DroneUiShortName(One->Id, 60) }, { TEXT("version"), DroneUiShortName(One->Version) } }) + Elsewhere;
+			return Advice + Texts.Get(Map().bValidated ? TEXT("effet.contenu") : TEXT("effet.contenu.non_controle"), { { TEXT("id"), DroneUiShortName(One->Id, 60) }, { TEXT("version"), DroneUiShortName(One->Version) } }) + Elsewhere;
 		}
 		const FString Gates = LexToString(Map().Gates.Num());
 		const FString Out = Map().LapLength > 0
 			? Texts.Get(TEXT("effet.carte.tour"), { { TEXT("longueur"), Number(Map().LapLength, 0) }, { TEXT("portiques"), Gates } })
 			: Texts.Get(TEXT("effet.carte.taille"), { { TEXT("x"), Number(Map().Size.X, 0) }, { TEXT("y"), Number(Map().Size.Y, 0) }, { TEXT("portiques"), Gates } });
-		return Out + Elsewhere;
+		return Advice + Out + Elsewhere;
 	}
 	case EDroneUiRow::Drone:
 	{
@@ -1296,10 +1321,9 @@ FString FDroneUiModel::Effect() const
 		{
 			return Unlisted(EDroneUiRow::Drone);
 		}
-		if (const FString& Advised = Map().Drone; !Advised.IsEmpty() && Advised != Drone().Id)
+		if (const FString Better = OtherDrone(); !Better.IsEmpty())
 		{
-			const FDroneUiDrone* Fit = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == Advised; });
-			return Texts.Get(TEXT("effet.drone.autre"), { { TEXT("nom"), Fit ? NameOf(*Fit) : DroneUiShortName(Advised) } });
+			return Better;
 		}
 		if (Drone().Mass <= 0 || Drone().Cells <= 0)
 		{
@@ -1366,6 +1390,17 @@ FString FDroneUiModel::Effect() const
 	}
 }
 
+FString FDroneUiModel::OtherDrone() const
+{
+	const FString& Advised = Map().Drone;
+	if (Advised.IsEmpty() || Advised == Drone().Id)
+	{
+		return {};
+	}
+	const FDroneUiDrone* Fit = Backend->Drones().FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == Advised; });
+	return Texts.Get(TEXT("effet.drone.autre"), { { TEXT("nom"), Fit ? NameOf(*Fit) : DroneUiShortName(Advised) } });
+}
+
 FString FDroneUiModel::Unlisted(EDroneUiRow Row) const
 {
 	const TOptional<FDroneUiMessage> Why = Problem(Row);
@@ -1424,7 +1459,7 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Help() const
 	const bool bEdit = IsEditing();
 	TArray<FPair> Out = { Gesture(TEXT("choisir"), bEdit ? TEXT("changer") : TEXT("choisir")), Gesture(TEXT("valider"), bEdit ? TEXT("garder") : TEXT("valider")) };
 	// Au manche d'une radio, gauche et droite valident ou reviennent.
-	const bool bValues = Current == EDroneUiScreen::PreFlight || Current == EDroneUiScreen::Settings || IsMore();
+	const bool bValues = Current == EDroneUiScreen::PreFlight || Current == EDroneUiScreen::Hangar || Current == EDroneUiScreen::Settings || IsMore();
 	if (LastInput != EDroneUiInput::Radio && !bEdit && bValues && Options(Selected()).Num() > 1)
 	{
 		Out.Add(Gesture(TEXT("changer"), TEXT("changer")));

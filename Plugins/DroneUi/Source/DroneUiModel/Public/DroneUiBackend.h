@@ -82,11 +82,16 @@ struct FDroneUiMap : FDroneUiContent
 	bool operator==(const FDroneUiMap&) const = default;
 };
 
+/** Réglages Betaflight d'un drone : jamais faits, prêts, ou faits pour d'autres pièces. Unknown : illisible, ou pas encore lu. */
+enum class EDroneUiPrepared : uint8 { Unknown, Never, Ready, Changed };
+
 struct FDroneUiDrone : FDroneUiContent
 {
 	/** 0 : inconnue, donc pas montrée. */
 	double Mass = 0;
 	int32 Cells = 0;
+	/** Hélices comprises, en m. 0 : inconnue. */
+	double Width = 0;
 	/** Comparé à un vrai vol. */
 	bool bCalibrated = false;
 	/** Drone de l'atelier dont la dernière vérification a raté : il vole quand même. */
@@ -244,6 +249,8 @@ public:
 	virtual double FullStick(const FDroneUiTuning& Tuning, int32 Axis) const = 0;
 	/** Valeurs permises avec ce type de rates. */
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const = 0;
+	/** Lit le disque : à demander quand le drone ou le monde change, jamais à chaque image. */
+	virtual EDroneUiPrepared Prepared(const FString& Drone, const FString& World) const { return EDroneUiPrepared::Unknown; }
 	/** Vrai : ouvrir l'atelier. Faux : arrêter ce qu'il fait, abandonner le brouillon, et relire la liste des drones. Le vrai jeu ne l'a pas encore. */
 	virtual void KeepWorkshop(bool bKeep) {}
 	/** La suite d'une demande se lit ici. */

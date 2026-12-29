@@ -7,8 +7,11 @@
 #include "DroneUiTexts.h"
 
 /** Flight : rien n'est dessiné, le jeu a les commandes. */
-enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Configurator, Workshop, Details };
-constexpr int32 DroneUiScreens = 20;
+enum class EDroneUiScreen : uint8 { Home, PreFlight, Settings, Flight, Pause, Lessons, Hangar, Controls, Image, Sound, Betaflight, Osd, Access, Wizard, Rates, Angle, Versions, Problems, Configurator, Workshop, Details };
+constexpr int32 DroneUiScreens = 21;
+/** Écran « Ton drone » : le choisir, voler, ou le préparer. */
+enum class EDroneUiHangar : uint8 { Drone, Fly, Hardware, Betaflight, Controls };
+constexpr int32 DroneUiHangarRows = 5;
 enum class EDroneUiSetting : uint8 { Theme, Language };
 constexpr int32 DroneUiSettings = 2;
 /** Puis six écrans, de Controls à Access. Huit lignes en tout : la place d'un écran. */
@@ -78,6 +81,8 @@ public:
 	int32 Selected() const { return School ? School->Selected() : Chosen[(int32)Current]; }
 	bool IsEditing() const { return BeforeEdit.IsSet(); }
 	bool IsLoading() const { return bLoading; }
+	/** Fiche du drone montré à côté de « Ton drone ». */
+	TArray<FPair> Sheet() const;
 	/** Page « Extensions », ouverte par-dessus l'accueil ; nulle sinon. Les gestes passent toujours par ce modèle. */
 	TSharedPtr<FDroneUiExtensionsScreen> Extensions() const { return bExtensions ? Page : nullptr; }
 	const FDroneUiPrefs& Prefs() const { return Pilot; }
@@ -214,6 +219,16 @@ private:
 	/** Ce geste est pour l'étalonnage, pas pour les menus. */
 	bool IsForWizard(EDroneUiInput From) const { return Current == EDroneUiScreen::Wizard && Live.Step != EDroneUiStep::Done && (From == EDroneUiInput::Radio || From == EDroneUiInput::Gamepad); }
 
+	/** « Ton drone » : DroneUiHangarScreen.cpp. */
+	FString HangarLabel(int32 Row) const;
+	FString HangarValue(int32 Row) const;
+	FString HangarSubtitle() const;
+	void HangarAccept();
+	/** Relit l'état des réglages quand le drone montré change. */
+	void SyncHangar(bool bAgain);
+	/** Monde gardé s'il convient au drone, sinon le premier qui convient. */
+	FString WorldFor(const FDroneUiDrone& One) const;
+
 	/** Prêt à voler : appareil étalonné, et Betaflight en ordre. */
 	bool IsReady() const { return LastDevice != EDroneUiDevice::None && bLastCalibrated && (LastBetaflight == EDroneUiBetaflight::Ready || LastBetaflight == EDroneUiBetaflight::Installed); }
 	/** Relit l'état du jeu. Un premier choix, vide, devient le premier de sa liste ; un choix disparu reste tel quel. */
@@ -224,6 +239,8 @@ private:
 	const FString& ChosenId(EDroneUiRow Row) const { return const_cast<FDroneUiModel*>(this)->ChosenId(Row); }
 	/** Contenu choisi ; nul s'il a disparu. */
 	const FDroneUiContent* Find(EDroneUiRow Row) const;
+	/** Noms à choisir, avec leurs mentions. */
+	TArray<FString> ContentNames(EDroneUiRow Row) const;
 	/** Monde choisi ; nul : la Terre, ou un monde disparu. */
 	const FDroneUiWorld* OtherWorld() const { return static_cast<const FDroneUiWorld*>(Find(EDroneUiRow::World)); }
 	/** Ce qui ne convient pas au monde choisi, avec quoi prendre à la place, ou vide. */
@@ -248,11 +265,11 @@ private:
 	/** Rang de la valeur choisie, ou INDEX_NONE. */
 	int32 Rank(int32 Row) const;
 	void SetRank(int32 Row, int32 Rank);
-	/** Prend la carte et le drone fait pour elle ; sans conseil, rend au pilote le sien. */
-	void ChooseMap(const FString& Id);
 	/** Le mode décide des dégâts tant que le pilote ne les a pas choisis. */
 	void Follow();
 	bool HasGates() const { return Map().Gates.Num() > 0; }
+	/** Drone pour lequel la carte est faite, si ce n'est pas celui du pilote. */
+	FString OtherDrone() const;
 	/** Phrase d'une ligne dont le contenu n'est pas dans la liste. */
 	FString Unlisted(EDroneUiRow Row) const;
 	void Resume();
@@ -290,6 +307,11 @@ private:
 	bool bLastCalibrated = false;
 	EDroneUiBetaflight LastBetaflight = EDroneUiBetaflight::Stopped;
 	EDroneUiScreen Current = EDroneUiScreen::Home;
+	/** Écran de préparation ouvert depuis « Ton drone » : il y revient. */
+	bool bFromHangar = false;
+	EDroneUiPrepared Prepared = EDroneUiPrepared::Unknown;
+	/** Drone et monde dont `Prepared` parle. */
+	FString PreparedFor;
 	/** Leçons ouvertes : elles répondent à la place des autres menus, vol et pause compris. */
 	TSharedPtr<FDroneUiLessonsModel> School;
 	EDroneUiLessonScreen SchoolAt = EDroneUiLessonScreen::List;

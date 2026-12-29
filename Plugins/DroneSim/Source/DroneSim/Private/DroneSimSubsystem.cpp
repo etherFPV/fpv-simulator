@@ -288,6 +288,7 @@ TArray<FDroneContent> DroneSim::ReadContents(const DsCatalog& Catalog)
 			One.EarthProblem = EarthProblem(Catalog, One.Id, Vehicle);
 			One.Mass = Vehicle.mass_kg;
 			One.Cells = (int32)Vehicle.cells;
+			One.Width = Vehicle.diameter_m;
 		}
 		else if (One.Kind == TEXT("world") && !ReadWorld(Catalog, One.Id, One.World, One.Problem))
 		{
@@ -416,6 +417,22 @@ void UDroneSimSubsystem::CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop)
 			Shop.Reset();
 			*New = ReadLibrary(Player);
 		});
+}
+
+int32 UDroneSimSubsystem::ReadPrepared(const FString& Drone, const FString& World) const
+{
+	// Les menus comptent sur cet ordre, sans voir l'interface C.
+	static_assert(DS_PREPARED_NEVER == 0 && DS_PREPARED_READY == 1 && DS_PREPARED_CHANGED == 2);
+	uint32 Out = 0;
+	return Catalog && DroneSim::Api()->drone_prepared(Catalog, TCHAR_TO_UTF8(*Drone), World.IsEmpty() ? nullptr : TCHAR_TO_UTF8(*World), TCHAR_TO_UTF8(*BetaflightFolder(Drone)), &Out) == DS_OK ? (int32)Out : INDEX_NONE;
+}
+
+void UDroneSimSubsystem::CopySettings(const FString& Drone) const
+{
+	uint32 bCopied = 0;
+	const int32 Code = DroneSim::Api()->copy_settings(TCHAR_TO_UTF8(*BetaflightFolder(DroneSim::DefaultDrone)), TCHAR_TO_UTF8(*BetaflightFolder(Drone)), &bCopied);
+	// Raté : la copie vole avec les réglages d'origine, et les menus disent qu'elle n'en a pas.
+	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_REGLAGES copie=%u code=%d"), bCopied, Code);
 }
 
 FString UDroneSimSubsystem::GetPlayerFolder() const

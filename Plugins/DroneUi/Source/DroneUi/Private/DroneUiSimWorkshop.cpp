@@ -26,8 +26,15 @@ static TOptional<FDroneUiReport> FromWorkshop(const TOptional<FDroneSimWorkshop:
 	return Out;
 }
 
+EDroneUiPrepared FDroneUiSimBackend::Prepared(const FString& Drone, const FString& World) const
+{
+	// INDEX_NONE, puis DS_PREPARED_*.
+	return EDroneUiPrepared(Sim.ReadPrepared(Drone, World) + 1);
+}
+
 void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 {
+	bShopCopying = false;
 	if (Shop && ShopSeen.bKept && !ShopSeen.bBusy)
 	{
 		// La liste se relit hors du fil du jeu : montrer déjà le drone gardé, sans sa masse, qu'elle dira.
@@ -92,6 +99,14 @@ FDroneUiWorkshop FDroneUiSimBackend::Workshop()
 	ShopSeen.Problem = View.Problem;
 	ShopSeen.Failed = View.Failed;
 	ShopSeen.Draft = { View.Drone, { View.Parts[0], View.Parts[1], View.Parts[2] } };
+	if (bShopCopying && !View.bBusy)
+	{
+		bShopCopying = false;
+		if (View.bKept && ShopSeen.Drones.IsValidIndex(View.Drone) && !ShopSeen.Drones[View.Drone].bModel)
+		{
+			Sim.CopySettings(ShopSeen.Drones[View.Drone].Id);
+		}
+	}
 	ShopSeen.Before = FromWorkshop(View.Before);
 	ShopSeen.After = FromWorkshop(View.After);
 	ShopSeen.Findings.Reset();
@@ -114,6 +129,7 @@ void FDroneUiSimBackend::WorkshopDo(EDroneUiWorkshopAction Action)
 {
 	if (Shop)
 	{
+		bShopCopying |= Action == EDroneUiWorkshopAction::Keep && ShopSeen.Drones.IsValidIndex(ShopSeen.Draft.Drone) && ShopSeen.Drones[ShopSeen.Draft.Drone].bModel;
 		Shop->Do((FDroneSimWorkshop::EAction)Action);
 	}
 }

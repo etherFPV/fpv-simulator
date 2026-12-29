@@ -61,6 +61,8 @@ struct FDroneUiCase
 	bool bNight = true;
 	/** Dernier refus de Betaflight. */
 	int32 Problem = 0;
+	/** Changé une fois les gestes faits. */
+	void (*After)(FDroneUiFakeBackend&) = nullptr;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -75,6 +77,21 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Out.Add({ TEXT("accueil-absent"), { Down, Down, Accept }, EDroneUiDevice::Gamepad, false, EDroneUiInput::Gamepad });
 	Path = { Accept };
+	for (int32 i = 0; i < DroneUiHangarRows; ++i)
+	{
+		Out.Add({ FString::Printf(TEXT("drone-%d"), i), Path, EDroneUiDevice::Radio, false, (EDroneUiInput)(i % 4) });
+		Path.Add(Down);
+	}
+	Out.Add({ TEXT("drone-jamais"), { Accept, Down, Down, Down }, EDroneUiDevice::None, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Never; F.FakeDrones[0].Width = 0.08; } });
+	Out.Add({ TEXT("drone-change"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Changed; F.bCalibrated = false; F.FakeDrones[0].Name = TEXT("Drone de référence 5 pouces 6S"); } });
+	Out.Add({ TEXT("drone-tien"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones[0].Id = TEXT("local/generic-5in-2"); F.FakeDrones[0].Name = TEXT("5 pouces générique 2"); F.FakeDrones[0].Width = 1.2; } });
+	Out.Add({ TEXT("drone-sans-appareil"), { Accept, Down, Accept }, EDroneUiDevice::None });
+	Out.Add({ TEXT("drone-refuse"), { Accept, Down, Accept }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F)
+		{
+			F.FakeDrones[0].State = EDroneUiContent::Refused;
+			F.FakeDrones[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" fiche.toml illisible, et la suite du message prend toute la longueur permise à une raison du simulateur");
+		} });
+	Path = { Accept, Down, Accept };
 	for (int32 i = 0; i < 8; ++i)
 	{
 		Out.Add({ FString::Printf(TEXT("vol-%d"), i), Path, EDroneUiDevice::Radio, false, (EDroneUiInput)(i % 4) });
@@ -83,26 +100,30 @@ static TArray<FDroneUiCase> Cases()
 		Out.Add({ FString::Printf(TEXT("vol-%d-change"), i), Changed, EDroneUiDevice::Radio, false, (EDroneUiInput)(i % 4) });
 		Path.Add(Down);
 	}
-	Out.Add({ TEXT("vol-sans-appareil"), { Accept }, EDroneUiDevice::None });
-	Out.Add({ TEXT("vol-trop-lourd"), { Accept }, EDroneUiDevice::Radio, true });
-	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept } });
+	// Un défaut venu après « Ton drone », qui aurait arrêté le pilote avant.
+	Out.Add({ TEXT("vol-sans-appareil"), { Accept, Down, Accept } });
+	Out.Last().After = [](FDroneUiFakeBackend& F) { F.FakeDevice = EDroneUiDevice::None; };
+	Out.Add({ TEXT("vol-trop-lourd"), { Accept, Down, Accept }, EDroneUiDevice::Radio, true });
+	Out.Add({ TEXT("vol-chargement"), { Accept, Down, Accept, Down, Down, Down, Down, Down, Down, Down, Accept } });
 	const auto Radio = EDroneUiInput::Radio;
 	Out.Add({ TEXT("accueil-non-etalonne"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
-	Out.Add({ TEXT("vol-non-etalonne"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bCalibrated = false; } });
+	Out.Add({ TEXT("vol-non-etalonne"), { Accept, Down, Accept } });
+	Out.Last().After = [](FDroneUiFakeBackend& F) { F.bCalibrated = false; };
 	Out.Add({ TEXT("accueil-betaflight"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::Stopped; } });
-	Out.Add({ TEXT("vol-betaflight"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::Stopped; } });
+	Out.Add({ TEXT("vol-betaflight"), { Accept, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::Stopped; } });
 	Out.Add({ TEXT("accueil-reglage"), {}, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
-	Out.Add({ TEXT("vol-reglage"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; } });
-	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
-	Out.Add({ TEXT("vol-ancien-record"), { Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBest.Reset(); F.bFakeOtherMap = true; } });
-	Out.Add({ TEXT("vol-vent"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio });
+	Out.Add({ TEXT("vol-reglage"), { Accept, Down, Accept } });
+	Out.Last().After = [](FDroneUiFakeBackend& F) { F.FakeBetaflight = EDroneUiBetaflight::BadSetting; };
+	Out.Add({ TEXT("vol-sans-portique"), { Accept, Down, Accept, Down, Down, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps[0].Gates.Reset(); } });
+	Out.Add({ TEXT("vol-ancien-record"), { Accept, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeBest.Reset(); F.bFakeOtherMap = true; } });
+	Out.Add({ TEXT("vol-vent"), { Accept, Down, Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio });
 	const auto Worlds = [](FDroneUiFakeBackend& F) { DroneUiAddWorlds(F); };
-	Out.Add({ TEXT("vol-mars"), { Accept, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
-	Out.Add({ TEXT("vol-mars-vent"), { Accept, Right, Down, Down, Right, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
-	Out.Add({ TEXT("vol-lune"), { Accept, Right, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
-	Out.Add({ TEXT("accueil-mars"), { Accept, Right, Back }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
-	Out.Add({ TEXT("vol-vent-calcul"), { Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, [](FDroneUiFakeBackend& F) { F.FakeWalls = FDroneUiVerdict::EWalls::Reading; } });
-	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
+	Out.Add({ TEXT("vol-mars"), { Accept, Down, Accept, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-mars-vent"), { Accept, Right, Down, Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-lune"), { Accept, Down, Accept, Right, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("accueil-mars"), { Accept, Down, Accept, Right, Back, Back }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, Worlds });
+	Out.Add({ TEXT("vol-vent-calcul"), { Accept, Down, Accept, Down, Down, Down, Right }, EDroneUiDevice::Radio, false, EDroneUiInput::Keyboard, [](FDroneUiFakeBackend& F) { F.FakeWalls = FDroneUiVerdict::EWalls::Reading; } });
+	Out.Add({ TEXT("vol-sans-carte"), { Accept, Down, Accept, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeMaps.Reset(); } });
 	// Ce que montre le vrai catalogue, avec les mentions les plus longues.
 	const auto Catalog = [](FDroneUiFakeBackend& F)
 	{
@@ -116,7 +137,6 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeMaps[0].Problem = FString::ChrN(20, TEXT('m')) + TEXT(" ") + FString::ChrN(20, TEXT('m')) + TEXT(" data/maps/anneau/1.0.0.dsmap/decor.dscol manque, et la suite du message prend toute la longueur permise à une raison du simulateur");
 		F.FakeDrones[0].Name = TEXT("Petit drone caréné de 65 mm et plus");
 		F.FakeDrones[0].Mass = 0;
-		F.FakeDrones[0].State = EDroneUiContent::Refused;
 		F.FakeWeathers.RemoveAt(0);
 		F.FakeWeathers[0].Visibility = 1500;
 		F.FakeWeathers[0].Density = 1.314;
@@ -124,14 +144,14 @@ static TArray<FDroneUiCase> Cases()
 		F.FakeWeathers[0].FallRate = 20;
 	};
 	Out.Add({ TEXT("catalogue-accueil"), {}, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
-	Out.Add({ TEXT("catalogue-carte"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
-	Out.Add({ TEXT("catalogue-drone"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
-	Out.Add({ TEXT("catalogue-meteo"), { Accept, Down, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
-	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
+	Out.Add({ TEXT("catalogue-carte"), { Accept, Down, Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-drone"), { Accept }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-meteo"), { Accept, Down, Accept, Down, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog });
+	Out.Add({ TEXT("catalogue-disparu"), { Accept, Down, Accept, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Keyboard, Catalog, TEXT("une.extension.au.nom.long/une-carte-au-nom-vraiment-long") });
 	Out.Add({ TEXT("reglages"), { Down, Down, Down, Down, Accept } });
 	Out.Add({ TEXT("reglages-change"), { Down, Down, Down, Down, Accept, Down, Accept } });
-	Out.Add({ TEXT("pause"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
-	Out.Add({ TEXT("pause-prereglage"), { Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = F.bSettingsKept = true; } });
+	Out.Add({ TEXT("pause"), { Accept, Down, Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = true; } });
+	Out.Add({ TEXT("pause-prereglage"), { Accept, Down, Accept, Down, Down, Down, Down, Down, Down, Down, Accept }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.bFlies = F.bAskPause = F.bSettingsKept = true; } });
 	// Les plus longs états d'une leçon : deux appareils, puis tout ce qu'un conseil peut dire.
 	const auto Tried = [](FDroneUiFakeBackend& F)
 	{
@@ -275,9 +295,10 @@ static TArray<FDroneUiCase> Cases()
 		Out.Add({ FString::Printf(TEXT("problemes-%d"), i), Path, EDroneUiDevice::None, false, Keys, All });
 		Path.Add(Down);
 	}
-	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Down }, EDroneUiDevice::Radio, false, Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); } });
+	Out.Add({ TEXT("vol-sans-drone"), { Accept, Down, Accept, Down, Down } });
+	Out.Last().After = [](FDroneUiFakeBackend& F) { F.FakeDrones.Reset(); };
 	// Drone de l'atelier contre l'ordinateur : le refus, sa raison et les noms des vrais drones qui conviennent.
-	Out.Add({ TEXT("course-atelier"), { Accept, Down, Down, Down, Down, Right, Right } });
+	Out.Add({ TEXT("course-atelier"), { Accept, Down, Accept, Down, Down, Down, Down, Right, Right } });
 	Out.Last().Setup = [](FDroneUiFakeBackend& B)
 	{
 		const FDroneUiDrone Built = B.FakeDrones[0];
@@ -312,6 +333,11 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	for (const EDroneUiAction Action : Case.Path)
 	{
 		Model->Do(Action, Case.Input);
+	}
+	if (Case.After)
+	{
+		Case.After(*Fake);
+		Model->Tick(0);
 	}
 	for (int32 i = 0; Fake->bFlies && i < 200; ++i)
 	{
@@ -414,7 +440,7 @@ bool FDroneUiGatesTest::RunTest(const FString&)
 		const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 		Fake->FakeMaps[0].Gates.SetNum(Gates);
 		const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, DroneUiLoadTexts(TEXT("fr")));
-		Model->Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+		DroneUiToPreFlight(*Model);
 		const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model);
 		const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size);
 		Window->SetContent(Ui);
@@ -436,7 +462,7 @@ bool FDroneUiKeepTest::RunTest(const FString&)
 {
 	const FVector2D Size(1920, 1080);
 	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(MakeShared<FDroneUiFakeBackend>(), DroneUiLoadTexts(TEXT("fr")));
-	Model->Do(EDroneUiAction::Accept, EDroneUiInput::Keyboard);
+	DroneUiToPreFlight(*Model);
 	Model->Hover(DroneUiChoiceRows);
 	const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Model);
 	const TSharedRef<SVirtualWindow> Window = SNew(SVirtualWindow).Size(Size);
@@ -597,17 +623,18 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	};
 	TArray<FShot> Shots = {
 		{ TEXT("accueil"), {} },
-		{ TEXT("avant-le-vol"), { Accept, Down } },
-		{ TEXT("avant-le-vol-voler"), { Accept, Down, Down, Down, Down, Down, Down, Down } },
-		{ TEXT("bando-libre"), { Accept, Down, Right, Down, Down, Down, Right } },
-		{ TEXT("drone"), { Accept, Down, Down } },
-		{ TEXT("meteo-anglais-grand"), { Accept, Down, Down, Down }, TEXT("en"), 1.5 },
+		{ TEXT("avant-le-vol"), { Accept, Down, Accept, Down } },
+		{ TEXT("avant-le-vol-voler"), { Accept, Down, Accept, Down, Down, Down, Down, Down, Down, Down } },
+		{ TEXT("bando-libre"), { Accept, Down, Accept, Down, Right, Down, Down, Down, Right } },
+		{ TEXT("ton-drone"), { Accept } },
+		{ TEXT("ton-drone-anglais-grand"), { Accept, Down, Down }, TEXT("en"), 1.5 },
+		{ TEXT("meteo-anglais-grand"), { Accept, Down, Accept, Down, Down, Down }, TEXT("en"), 1.5 },
 		{ TEXT("accueil-sans-appareil-grand"), { Down, Down }, TEXT("fr"), 1.5, EDroneUiDevice::None },
 	};
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
+		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
@@ -675,6 +702,9 @@ bool FDroneUiDemoTest::RunTest(const FString&)
 	auto Press = [&](const FKey& Key) { App.ProcessKeyDownEvent(FKeyEvent(Key, FModifierKeysState(), 0, false, 0, 0)); };
 	auto FlightY = [](int32 Row) { return DroneUiStyle::FlightTop + (Row + 0.5) * DroneUiStyle::FlightRow; };
 	Chosen(TEXT("accueil"), 600, DroneUiStyle::HomeTop + 48);
+	Press(EKeys::Enter);
+	Chosen(TEXT("clavier : ton drone"), 700, DroneUiStyle::HomeTop + 48);
+	Press(EKeys::Down);
 	Press(EKeys::Enter);
 	Chosen(TEXT("clavier : avant le vol"), 740, FlightY(0));
 	Press(EKeys::Gamepad_DPad_Down);
@@ -750,9 +780,11 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	Mouse(HomeFly, EKeys::RightMouseButton, false);
 	TestTrue(TEXT("le bouton droit ne valide pas"), Model->Screen() == EDroneUiScreen::Home);
 	Mouse(HomeFly, EKeys::LeftMouseButton, false);
-	TestTrue(TEXT("le bouton gauche valide"), Model->Screen() == EDroneUiScreen::PreFlight);
-	Mouse(HomeFly, EKeys::LeftMouseButton, true);
-	TestTrue(TEXT("double-clic sur un écran qui vient de s'ouvrir"), Model->Choice().Map == Fake->FakeMaps[0].Id && Model->Selected() == 0);
+	TestTrue(TEXT("le bouton gauche valide"), Model->Screen() == EDroneUiScreen::Hangar);
+	Mouse(HomeFly + DroneUiStyle::HomeRow, EKeys::LeftMouseButton, true);
+	TestTrue(TEXT("double-clic sur un écran qui vient de s'ouvrir"), Model->Screen() == EDroneUiScreen::Hangar && Model->Selected() == 0);
+	Mouse(HomeFly + DroneUiStyle::HomeRow, EKeys::LeftMouseButton, false);
+	TestTrue(TEXT("clic sur Voler maintenant"), Model->Screen() == EDroneUiScreen::PreFlight);
 	Mouse(Map, EKeys::LeftMouseButton, false);
 	TestEqual(TEXT("premier clic"), Model->Choice().Map, Fake->FakeMaps[1].Id);
 	Mouse(Map, EKeys::LeftMouseButton, true);
@@ -771,7 +803,7 @@ bool FDroneUiInputTest::RunTest(const FString&)
 		Wait(0.05);
 	};
 	using enum EDroneUiAction;
-	Open({ Back, Down, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Accept });
+	Open({ Back, Back, Down, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Accept });
 	TestTrue(TEXT("Betaflight"), Model->Screen() == EDroneUiScreen::Betaflight);
 	Mouse(At(0), EKeys::LeftMouseButton, false);
 	TestTrue(TEXT("clic : rates ouverts"), Model->Screen() == EDroneUiScreen::Rates);
@@ -794,7 +826,7 @@ bool FDroneUiInputTest::RunTest(const FString&)
 	TestTrue(TEXT("clic tenu : réglages d'origine"), Fake->TunerAsked == EDroneUiTunerAction::Reset);
 	Mouse(At(6), EKeys::LeftMouseButton, false);
 	TestTrue(TEXT("clic : aide"), Model->Screen() == EDroneUiScreen::Configurator);
-	Open({ Back, Back, Back, Up, Up, Up, Up, Accept });
+	Open({ Back, Back, Back, Up, Up, Up, Up, Accept, Accept });
 	TestTrue(TEXT("revenu avant le vol"), Model->Screen() == EDroneUiScreen::PreFlight);
 
 	// Manche poussé vers le bas, puis perdu : la sélection ne bouge plus.

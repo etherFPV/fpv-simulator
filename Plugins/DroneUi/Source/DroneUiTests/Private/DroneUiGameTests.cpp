@@ -322,15 +322,31 @@ struct FScript
 		Climb(Centimetres);
 	}
 	/** Une ligne de l'accueil par son nom : il en gagne souvent. */
-	void AtHome(const TCHAR* Label)
+	void AtHome(const TCHAR* Label) { AtLine(EDroneUiScreen::Home, Label); }
+	/** De « Ton drone » à « Avant le vol ». */
+	void FlyNow()
 	{
-		Steps.Add({ FString(TEXT("accueil, ")) + Label, nullptr, [Ui = Ui, Label = FString(Label)]
+		AtLine(EDroneUiScreen::Hangar, TEXT("Voler maintenant"));
+		Press({ EKeys::Enter });
+		Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+	}
+	/** De l'accueil à « Avant le vol ». */
+	void PreFlight()
+	{
+		AtHome(TEXT("Voler"));
+		Press({ EKeys::Enter });
+		FlyNow();
+	}
+	/** L'écran garde sa ligne d'une visite à l'autre : la chercher par son nom. */
+	void AtLine(EDroneUiScreen Screen, const TCHAR* Label)
+	{
+		Steps.Add({ FString(TEXT("ligne ")) + Label, nullptr, [Ui = Ui, Screen, Label = FString(Label)]
 			{
 				const FDroneUiModel& M = *(*Ui)->GetModel();
 				const int32 At = M.Rows().IndexOfByPredicate([&](const FDroneUiModel::FRow& Row) { return Row.Label == Label; });
-				if (M.Screen() != EDroneUiScreen::Home || M.Extensions() || At == INDEX_NONE || M.Selected() == At)
+				if (M.Screen() != Screen || M.Extensions() || At == INDEX_NONE || M.Selected() == At)
 				{
-					return M.Screen() == EDroneUiScreen::Home && !M.Extensions() && At != INDEX_NONE;
+					return M.Screen() == Screen && !M.Extensions() && At != INDEX_NONE;
 				}
 				const FKey Which = M.Selected() < At ? EKeys::Down : EKeys::Up;
 				Key(Which, true);
@@ -358,10 +374,15 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Open();
 	S.Check(TEXT("accueil réel"), [](const FDroneUiModel& M) { return M.Screen() == EDroneUiScreen::Home && M.Banner().IsEmpty() && M.Rows().Num() == 7 && M.Prefs().bNight; });
 	S.Photo(TEXT("accueil-nuit"));
-	S.Press({ EKeys::Enter, EKeys::Down });
+	S.Press({ EKeys::Enter });
+	S.Reach(TEXT("ton drone"), EDroneUiScreen::Hangar);
+	S.Photo(TEXT("ton-drone-nuit"));
+	S.Press({ EKeys::Gamepad_DPad_Right });
+	S.Photo(TEXT("ton-drone-autre-nuit"));
+	S.FlyNow();
+	S.Press({ EKeys::Down });
 	S.Photo(TEXT("carte-nuit"));
 	S.Press({ EKeys::Right, EKeys::Down });
-	S.Press({ EKeys::Gamepad_DPad_Right });
 	S.Check(TEXT("autre carte au clavier, autre drone à la manette"), [](const FDroneUiModel& M) { return M.Choice().Map == TEXT("etherfpv.base/bando") && M.Choice().Drone == TEXT("etherfpv.base/reference-5inch-6s"); });
 	S.Check(TEXT("non calé, non contrôlée"), [](const FDroneUiModel& M) { return M.Rows()[2].Value.Contains(TEXT("non calé")) && M.Rows()[1].Value.Contains(TEXT("non contrôlée")); });
 	S.Photo(TEXT("drone-nuit"));
@@ -379,7 +400,7 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Press({ EKeys::Down });
 	S.Photo(TEXT("avant-vol-nuit"));
 	// Thème jour, par les réglages.
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	S.AtHome(TEXT("Réglages"));
 	S.Press({ EKeys::Enter, EKeys::Right });
 	S.Photo(TEXT("reglages-jour"));
@@ -387,6 +408,8 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.AtHome(TEXT("Voler"));
 	S.Photo(TEXT("accueil-jour"));
 	S.Press({ EKeys::Enter });
+	S.Photo(TEXT("ton-drone-jour"));
+	S.FlyNow();
 	S.Photo(TEXT("avant-vol-jour"));
 	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Left });
 	S.Photo(TEXT("mode-chrono-jour"));
@@ -396,11 +419,11 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("drone-jour"));
 	S.Press({ EKeys::Up });
 	S.Photo(TEXT("carte-jour"));
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	S.AtHome(TEXT("Réglages"));
 	S.Press({ EKeys::Enter, EKeys::Left, EKeys::Escape });
-	S.AtHome(TEXT("Voler"));
-	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.PreFlight();
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Check(TEXT("chargement"), [](const FDroneUiModel& M) { return M.IsLoading() || M.Screen() == EDroneUiScreen::Flight; });
 
 	S.Reach(TEXT("premières images"), EDroneUiScreen::Flight, 30);
@@ -438,12 +461,16 @@ bool FDroneUiGameTest::RunTest(const FString&)
 	S.Photo(TEXT("reapparu-nuit"));
 	S.Leave();
 
-	// La première pièce amène son petit drone.
+	// Le petit drone, pour la première pièce.
+	S.Press({ EKeys::Escape });
+	S.AtLine(EDroneUiScreen::Hangar, TEXT("Drone"));
+	S.Pick(TEXT("etherfpv.base/whoop-65-1s"), [](const FDroneUiChoice& C) { return C.Drone; });
+	S.FlyNow();
 	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Right, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Left, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Flight(TEXT("second vol, en contre-la-montre"), 30);
 	S.Photo(TEXT("vol-chrono"));
 	S.Leave();
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	S.Reach(TEXT("accueil"), EDroneUiScreen::Home);
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
@@ -456,16 +483,18 @@ bool FDroneUiGameWorldsTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Press({ EKeys::Enter });
-	S.Reach(TEXT("avant le vol"), EDroneUiScreen::PreFlight);
+	S.PreFlight();
 	auto World = [](const FDroneUiChoice& C) { return C.World; };
 	auto Drone = [](const FDroneUiChoice& C) { return C.Drone; };
 	auto Sky = [](const FDroneUiChoice& C) { return C.Weather; };
 	S.Pick(TEXT("etherfpv.base/mars"), World);
 	S.Check(TEXT("drone de la Terre refusé, drone martien conseillé"), [](const FDroneUiModel& M) { return M.Verdict().Name == TEXT("Vol impossible") && M.Verdict().Detail.Contains(TEXT("Drone martien 5 kg")); });
 	S.Photo(TEXT("monde-mars"));
-	S.Press({ EKeys::Down, EKeys::Down });
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.AtLine(EDroneUiScreen::Hangar, TEXT("Drone"));
 	S.Pick(TEXT("etherfpv.base/mars-5kg"), Drone);
+	S.Photo(TEXT("ton-drone-mars"));
+	S.FlyNow();
 	S.Check(TEXT("Mars accepté"), [](const FDroneUiModel& M) { return M.Verdict().Name != TEXT("Vol impossible"); });
 	// Son vent souffle, mais aucune eau ne tombe hors de la Terre : scripts/unreal.sh le contrôle.
 	S.Press({ EKeys::Down });
@@ -476,8 +505,11 @@ bool FDroneUiGameWorldsTest::RunTest(const FString&)
 	S.Leave();
 	S.Press({ EKeys::Up, EKeys::Up, EKeys::Up, EKeys::Up });
 	S.Pick(TEXT("etherfpv.base/calme"), Sky);
-	S.Press({ EKeys::Up });
+	S.Press({ EKeys::Up, EKeys::Enter });
+	S.AtLine(EDroneUiScreen::Hangar, TEXT("Drone"));
 	S.Pick(TEXT("etherfpv.base/5inch-6s"), Drone);
+	S.FlyNow();
+	S.Check(TEXT("drone de la Terre : retour sur Terre"), [](const FDroneUiModel& M) { return M.Choice().World.IsEmpty(); });
 	S.Press({ EKeys::Up, EKeys::Up });
 	S.Pick(TEXT("etherfpv.base/titan"), World);
 	S.Photo(TEXT("monde-titan"));
@@ -496,7 +528,8 @@ bool FDroneUiGameMissingTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Press({ EKeys::Enter, EKeys::Down });
+	S.PreFlight();
+	S.Press({ EKeys::Down });
 	S.Check(TEXT("carte manquante, drone retrouvé"), [](const FDroneUiModel& M)
 		{ return M.Choice().Map == TEXT("etherfpv.base/disparue") && M.Rows()[1].Value.Contains(TEXT("manquant")) && M.Choice().Drone == TEXT("etherfpv.base/whoop-65-1s"); });
 	S.Photo(TEXT("carte-manquante-nuit"));
@@ -513,7 +546,8 @@ bool FDroneUiGameCrashTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.PreFlight();
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("en vol"), EDroneUiScreen::Flight, 30);
 	S.Wait(3);
 	S.Steps.Add({ TEXT("Betaflight tué"), [this]
@@ -550,6 +584,9 @@ bool FDroneUiGamePadTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
+	S.Tap({ Cross });
+	S.Reach(TEXT("ton drone"), EDroneUiScreen::Hangar);
+	S.Down((int32)EDroneUiHangar::Fly);
 	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol à la manette"), EDroneUiScreen::PreFlight);
 	S.Down(DroneUiChoiceRows);
@@ -645,6 +682,9 @@ bool FDroneUiGameSwitchTest::RunTest(const FString&)
 	auto Switch = [&](bool bUp) { S.Steps.Add({ bUp ? TEXT("interrupteur levé") : TEXT("interrupteur baissé"), [bUp] { Pad(TEXT("bouton"), Shoulder, bUp); } }); };
 	S.Open();
 	S.Tap({ Cross });
+	S.Reach(TEXT("ton drone"), EDroneUiScreen::Hangar);
+	S.Down((int32)EDroneUiHangar::Fly);
+	S.Tap({ Cross });
 	S.Reach(TEXT("avant-vol"), EDroneUiScreen::PreFlight);
 	S.Down(DroneUiChoiceRows);
 	S.Tap({ Cross });
@@ -711,8 +751,8 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	};
 	auto Fresh = [&] { S.Steps.Add({ TEXT("mesure"), [] { LongestFrame = 0; } }); };
 	S.Open();
-	S.AtHome(TEXT("Voler"));
-	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
+	S.PreFlight();
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Enter });
 	S.Reach(TEXT("en vol, posé"), EDroneUiScreen::Flight, 30);
 	S.Steps.Add({ TEXT("autre fenêtre"), [] { FSlateApplication::Get().ProcessApplicationActivationEvent(false); } });
 	S.Wait(6);
@@ -725,7 +765,7 @@ bool FDroneUiGameTuningTest::RunTest(const FString&)
 	S.Photo(TEXT("pause-betaflight-nuit"));
 	S.Press({ EKeys::Up, EKeys::Enter });
 	S.Reach(TEXT("vol quitté"), EDroneUiScreen::PreFlight);
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	S.AtHome(TEXT("Réglages"));
 	S.Press({ EKeys::Enter });
 	S.Reach(TEXT("réglages"), EDroneUiScreen::Settings);
@@ -889,7 +929,7 @@ bool FDroneUiGameWorkshopTest::RunTest(const FString&)
 		S.Press({ EKeys::Enter });
 		S.Flight(Name, 100);
 		S.Leave();
-		S.Press({ EKeys::Escape });
+		S.Press({ EKeys::Escape, EKeys::Escape });
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FPlaySteps(*this, MoveTemp(S.Steps)));
 	return true;
@@ -939,7 +979,8 @@ bool FDroneUiGameRaceTest::RunTest(const FString&)
 	FScript S{ *this };
 	const TSharedRef<FRaceNews> News = MakeShared<FRaceNews>();
 	S.Open();
-	S.Press({ EKeys::Enter, EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
+	S.PreFlight();
+	S.Press({ EKeys::Down, EKeys::Down, EKeys::Down, EKeys::Down });
 	// Contre-la-montre, vol libre, puis neuf courses : la dernière est la plus dure.
 	for (int32 i = 0; i < 10; ++i)
 	{
@@ -981,7 +1022,7 @@ bool FDroneUiGameRecordsTest::RunTest(const FString&)
 {
 	FScript S{ *this };
 	S.Open();
-	S.Press({ EKeys::Enter });
+	S.PreFlight();
 	S.Steps.Add({ TEXT("record lu"), nullptr, [Ui = S.Ui]
 		{
 			const FString Detail = (*Ui)->GetModel()->Verdict().Detail;
@@ -1066,9 +1107,9 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	};
 
 	S.Open();
-	S.Press({ EKeys::Enter });
+	S.PreFlight();
 	ReadRecord(TEXT("record avant"), [Record](const FString& Detail) { *Record = Detail; });
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	OpenPage();
 	S.Photo(TEXT("extensions-liste"));
 	Aim(TEXT("refusée"), TEXT(""));
@@ -1084,8 +1125,7 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	Says(TEXT("1.1.0 est installée"));
 
 	S.Press({ EKeys::Escape });
-	S.AtHome(TEXT("Voler"));
-	S.Press({ EKeys::Enter });
+	S.PreFlight();
 	AtWeather();
 	S.Steps.Add({ TEXT("sa météo se choisit, « communauté »"), nullptr, [Ui = S.Ui, Weather]
 		{
@@ -1099,7 +1139,7 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 		} });
 	S.Photo(TEXT("extensions-meteo"));
 
-	S.Press({ EKeys::Escape });
+	S.Press({ EKeys::Escape, EKeys::Escape });
 	OpenPage();
 	Aim(TEXT("à installer"), TEXT("Version 1.0.0"));
 	S.Press({ EKeys::Enter, EKeys::Enter });
@@ -1126,8 +1166,7 @@ bool FDroneUiGameExtensionsTest::RunTest(const FString&)
 	Says(TEXT("est retirée. Tes records sont gardés"));
 	S.Photo(TEXT("extensions-retiree"));
 	S.Press({ EKeys::Escape });
-	S.AtHome(TEXT("Voler"));
-	S.Press({ EKeys::Enter });
+	S.PreFlight();
 	S.Check(TEXT("sa météo a quitté le jeu, sans être remplacée"), [Weather](const FDroneUiModel& M) { return M.Choice().Weather == TEXT("ami.meteo/doux") && !M.Rows()[Weather].Value.Contains(TEXT("communauté")); });
 	S.Photo(TEXT("extensions-meteo-partie"));
 	// La phrase dit vrai : le record d'avant est toujours là, au temps près.

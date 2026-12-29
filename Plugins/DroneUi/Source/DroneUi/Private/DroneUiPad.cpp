@@ -90,6 +90,33 @@ void DroneUiPad::Pad(FDroneUiMesh& Mesh, const FDroneUiTheme& T, const FDroneUiC
 	}
 }
 
+void DroneUiPad::Craft(FDroneUiMesh& Mesh, const FDroneUiTheme& T, double Meters)
+{
+	// De 6 cm à plus d'un mètre : le logarithme garde le petit lisible et le grand dans sa place.
+	const double Share = Meters > 0 ? FMath::GetMappedRangeValueClamped(FVector2D(FMath::Loge(0.06), FMath::Loge(2.0)), FVector2D(0.45, 1), FMath::Loge(Meters)) : 0.7;
+	const FVector2D Middle(Width / 2, 118);
+	const double Reach = 108 * Share, Disc = 0.42 * Reach, Arm = Reach - Disc;
+	for (const FVector2D& Way : { FVector2D(-1, -1), FVector2D(1, -1), FVector2D(1, 1), FVector2D(-1, 1) })
+	{
+		const FVector2D At = Middle + Arm * Way;
+		Mesh.Line(FPadPath{ Middle, At }, 9 * Share, T.Ink);
+		Mesh.Line(Circle(At, Disc), 2, T.Line, true);
+		const FVector2D Blade = FVector2D(0.92 * Disc, 0).GetRotated(-35 * Way.X * Way.Y);
+		Mesh.Line(FPadPath{ At - Blade, At + Blade }, 5 * Share, T.Ink);
+		Dot(Mesh, At, 8 * Share, T.Ink);
+	}
+	const FVector2D Body = FVector2D(15, 27) * Share;
+	Mesh.Fill(FPadPath{ Middle - Body, Middle + FVector2D(Body.X, -Body.Y), Middle + Body, Middle + FVector2D(-Body.X, Body.Y) }, T.Active);
+	// L'avant.
+	Mesh.Fill(FPadPath{ Middle + FVector2D(0, -Body.Y - 15 * Share), Middle + FVector2D(11 * Share, -Body.Y - 2), Middle + FVector2D(-11 * Share, -Body.Y - 2) }, T.Active);
+	const double Y = 250;
+	Mesh.Line(FPadPath{ Middle + FVector2D(-Reach, Y - Middle.Y), Middle + FVector2D(Reach, Y - Middle.Y) }, 2, T.Ink);
+	for (const double Side : { -1.0, 1.0 })
+	{
+		Mesh.Line(FPadPath{ FVector2D(Middle.X + Side * Reach, Y - 8), FVector2D(Middle.X + Side * Reach, Y + 8) }, 2, T.Ink);
+	}
+}
+
 void DroneUiPad::Arrows(FDroneUiMesh& Mesh, FColor Color, bool bVertical)
 {
 	auto At = [&](double Along, double Across) { return FVector2D(Icon / 2, Icon / 2) + (bVertical ? FVector2D(Across, Along) : FVector2D(Along, Across)); };

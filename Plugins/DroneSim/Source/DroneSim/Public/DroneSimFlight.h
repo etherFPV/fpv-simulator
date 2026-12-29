@@ -67,6 +67,8 @@ struct FDroneContent
 	/** Drone : masse au décollage en kg et éléments de batterie, ou 0. */
 	double Mass = 0;
 	int32 Cells = 0;
+	/** Drone : hélices comprises, en m. 0 : inconnue. */
+	double Width = 0;
 	/** Drone de l'atelier : la dernière vérification de ce montage a raté. */
 	bool bCheckFailed = false;
 	/** Monde seulement. */
@@ -177,6 +179,10 @@ public:
 	/** Réglages Betaflight d'un drone sur un monde, vide pour la Terre, dans le dossier que ses vols utilisent. Attend la fermeture du vol précédent. Nul pendant un vol ou en cas d'échec, expliqué dans OutError. */
 	virtual TUniquePtr<FDroneSimTuner> OpenTuner(const FString& Drone, const FString& World, FString& OutError) = 0;
 
+	/** Les réglages Betaflight d'un drone : mêmes valeurs que `DS_PREPARED_*`, ou INDEX_NONE si ce drone ne se lit pas. `World` : vide pour la Terre. Lit le disque. */
+	virtual int32 ReadPrepared(const FString& Drone, const FString& World) const = 0;
+	/** Donne à un drone sans réglages ceux que le joueur a faits sur le 5 pouces livré. */
+	virtual void CopySettings(const FString& Drone) const = 0;
 	/** Atelier du joueur. Nul sans erreur : le précédent, ou un vol, se ferme encore ; à redemander. */
 	virtual TUniquePtr<FDroneSimWorkshop> OpenWorkshop(FString& OutError) = 0;
 	/** Annule sa demande, puis le ferme et relit la liste hors du thread du jeu. */

@@ -127,7 +127,7 @@ bool FDroneUiPrefs::Read(const FString& Text)
 		}
 		else if (Key == TEXT("own_drone"))
 		{
-			OwnDrone = Value;
+			// D'une version où la carte changeait le drone : plus rien à en faire.
 		}
 		else if (Key == TEXT("weather"))
 		{
@@ -162,7 +162,6 @@ FString FDroneUiPrefs::Write() const
 	Add(TEXT("ghost"), bGhost ? TEXT("on") : TEXT("off"));
 	Add(TEXT("map"), Choice.Map);
 	Add(TEXT("drone"), Choice.Drone);
-	Add(TEXT("own_drone"), OwnDrone);
 	Add(TEXT("weather"), Choice.Weather);
 	// Vide sur Terre : rien n'est écrit.
 	Add(TEXT("world"), Choice.World);

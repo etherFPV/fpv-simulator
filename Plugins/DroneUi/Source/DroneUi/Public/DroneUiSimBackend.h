@@ -73,6 +73,7 @@ public:
 	virtual void TuningBounds(int32 Type, FDroneUiTuning& OutLow, FDroneUiTuning& OutHigh) const override;
 	virtual void Copy(const FString& Text) override;
 	/** DroneUiSimWorkshop.cpp */
+	virtual EDroneUiPrepared Prepared(const FString& Drone, const FString& World) const override;
 	virtual void KeepWorkshop(bool bKeep) override;
 	virtual FDroneUiWorkshop Workshop() override;
 	virtual void TryParts(const FDroneUiDraft& Wanted) override;
@@ -102,6 +103,8 @@ private:
 	/** Nul et `bBusy` : à ouvrir. */
 	TUniquePtr<FDroneSimWorkshop> Shop;
 	FDroneUiWorkshop ShopSeen;
+	/** Un modèle est en train de devenir le drone du joueur : lui donner ses réglages. */
+	bool bShopCopying = false;
 	int32 ContentsRead = 0;
 	bool bBetaflight = false;
 	bool bTimeTrial = false, bVersus = false, bDuel = false;
