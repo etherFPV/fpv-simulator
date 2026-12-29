@@ -8,6 +8,7 @@ use std::fs;
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::ops::Deref;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command};
@@ -17,8 +18,10 @@ use std::time::Duration;
 pub(crate) const MOTORS_PORT: u16 = 9002;
 pub(crate) const FDM_PORT: u16 = 9003;
 pub(crate) const RC_PORT: u16 = 9004;
-/// Connexions MSP prêtes d'avance : créer une prise demande un nouvel enfant.
-const STREAMS: usize = 64;
+/// Connexions MSP prêtes d'avance, qui resservent. En créer une demande un enfant du jeu, donc une copie
+/// de sa mémoire : [Mesuré] 44 à 47 ms d'arrêt en vol pour un programme de 4 Go. Cinq au plus servent
+/// ensemble : lancement, surveillance, relais.
+const STREAMS: usize = 16;
 /// Deux espaces, la prise des moteurs, puis les connexions.
 const MAX_FDS: usize = 3 + STREAMS;
 
@@ -80,13 +83,13 @@ impl Network {
         }
     }
 
-    pub(crate) fn connect(&self, port: u16, timeout: Duration) -> io::Result<TcpStream> {
+    pub(crate) fn connect(&self, port: u16, timeout: Duration) -> io::Result<Link> {
         match self {
             Self::Shared => {
                 let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-                TcpStream::connect_timeout(&address, timeout)
+                TcpStream::connect_timeout(&address, timeout).map(|s| Link(s.into()))
             }
-            Self::Own(space) => connect(space.stream()?, port, timeout),
+            Self::Own(space) => connect(Link(space.stream()?), port, timeout),
         }
     }
 
@@ -105,19 +108,44 @@ pub struct Space {
     user: OwnedFd,
     net: OwnedFd,
     motors: UdpSocket,
-    streams: Mutex<Vec<OwnedFd>>,
+    /// Prêtées à un [`Link`], ou libres.
+    streams: Mutex<Vec<Arc<TcpStream>>>,
+}
+
+/// Connexion. Libérée, elle est coupée, et sa prise peut resservir.
+#[derive(Debug)]
+pub(crate) struct Link(Arc<TcpStream>);
+
+impl Deref for Link {
+    type Target = TcpStream;
+
+    fn deref(&self) -> &TcpStream {
+        &self.0
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        // SAFETY: une adresse vide est valide, et vit pendant l'appel. Sans famille, elle coupe une
+        // prise TCP et la rend neuve : connect(2).
+        unsafe {
+            let nowhere: libc::sockaddr = zeroed();
+            let size = size_of_val(&nowhere) as libc::socklen_t;
+            libc::connect(self.0.as_raw_fd(), &nowhere, size);
+        }
+    }
 }
 
 impl Space {
     fn open() -> io::Result<Self> {
         let maps = maps();
-        let mut fds = from_child(|| isolate_as(&maps), true)?.into_iter();
+        let mut fds = from_child(|| isolate_as(&maps))?.into_iter();
         let mut next = || fds.next().ok_or(io::ErrorKind::UnexpectedEof);
         Ok(Self {
             user: next()?,
             net: next()?,
             motors: next()?.into(),
-            streams: Mutex::new(fds.collect()),
+            streams: Mutex::new(fds.map(|fd| Arc::new(fd.into())).collect()),
         })
     }
 
@@ -130,13 +158,12 @@ impl Space {
         }
     }
 
-    fn stream(&self) -> io::Result<OwnedFd> {
-        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
-        if streams.is_empty() {
-            *streams = from_child(|| self.enter(), false)?;
-        }
-        let stream = streams.pop();
-        stream.ok_or_else(|| io::ErrorKind::UnexpectedEof.into())
+    /// Une prise que personne ne tient.
+    fn stream(&self) -> io::Result<Arc<TcpStream>> {
+        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let free = streams.iter().find(|s| Arc::strong_count(s) == 1);
+        free.cloned()
+            .ok_or_else(|| io::Error::other("toutes les connexions à Betaflight servent déjà"))
     }
 }
 
@@ -274,10 +301,10 @@ fn local(port: u16) -> libc::sockaddr_in {
     to
 }
 
-/// Prises ouvertes par un enfant après `enter`. `first` : ses deux espaces et la prise des moteurs
-/// viennent d'abord. `enter` ne fait que des appels système : l'enfant n'a qu'un thread, et un autre
+/// Ses deux espaces, la prise des moteurs, puis les connexions, ouverts par un enfant après `enter`,
+/// qui ne fait que des appels système : l'enfant n'a qu'un thread, et un autre
 /// pouvait tenir n'importe quel verrou.
-fn from_child(enter: impl Fn() -> io::Result<()>, first: bool) -> io::Result<Vec<OwnedFd>> {
+fn from_child(enter: impl Fn() -> io::Result<()>) -> io::Result<Vec<OwnedFd>> {
     let (ours, theirs) = UnixStream::pair()?;
     // SAFETY: l'enfant ne fait que des appels système, puis `_exit`.
     let pid = {
@@ -285,7 +312,7 @@ fn from_child(enter: impl Fn() -> io::Result<()>, first: bool) -> io::Result<Vec
         unsafe { libc::fork() }
     };
     if pid == 0 {
-        let done = enter().and_then(|()| give(&theirs, first));
+        let done = enter().and_then(|()| give(&theirs));
         let code = done.map_or_else(|e| e.raw_os_error().unwrap_or(libc::EIO), |()| 0);
         // SAFETY: aucun nettoyage du jeu ne doit tourner dans l'enfant.
         unsafe { libc::_exit(code) }
@@ -316,7 +343,7 @@ const _: () = {
 };
 
 /// Dans l'enfant : ouvre les prises et les envoie.
-fn give(to: &UnixStream, first: bool) -> io::Result<()> {
+fn give(to: &UnixStream) -> io::Result<()> {
     let mut fds = [0; MAX_FDS];
     let mut count = 0;
     let mut add = |fd: RawFd| {
@@ -327,17 +354,15 @@ fn give(to: &UnixStream, first: bool) -> io::Result<()> {
     // SAFETY: les chaînes finissent par un zéro ; adresse, octet et tampon vivent pendant les appels.
     // Les prises ne sont pas fermées ici : l'enfant finit juste après.
     unsafe {
-        if first {
-            for file in [c"/proc/self/ns/user", c"/proc/self/ns/net"] {
-                let flags = libc::O_RDONLY | libc::O_CLOEXEC;
-                add(libc::open(file.as_ptr(), flags))?;
-            }
-            let motors = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
-            add(motors)?;
-            let at = local(MOTORS_PORT);
-            let size = size_of_val(&at) as libc::socklen_t;
-            check(libc::bind(motors, (&raw const at).cast(), size))?;
+        for file in [c"/proc/self/ns/user", c"/proc/self/ns/net"] {
+            let flags = libc::O_RDONLY | libc::O_CLOEXEC;
+            add(libc::open(file.as_ptr(), flags))?;
         }
+        let motors = libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0);
+        add(motors)?;
+        let at = local(MOTORS_PORT);
+        let size = size_of_val(&at) as libc::socklen_t;
+        check(libc::bind(motors, (&raw const at).cast(), size))?;
         for _ in 0..STREAMS {
             let kind = libc::SOCK_STREAM | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK;
             add(libc::socket(libc::AF_INET, kind, 0))?;
@@ -401,11 +426,14 @@ fn receive(from: &UnixStream) -> io::Result<Vec<OwnedFd>> {
     Ok(fds)
 }
 
-/// `socket` : TCP, sans attente.
-fn connect(socket: OwnedFd, port: u16, timeout: Duration) -> io::Result<TcpStream> {
+fn connect(stream: Link, port: u16, timeout: Duration) -> io::Result<Link> {
+    // Réglages de celui qui la tenait avant.
+    stream.set_nonblocking(true)?;
+    stream.set_read_timeout(None)?;
+    stream.set_write_timeout(None)?;
     let to = local(port);
     let mut wait = libc::pollfd {
-        fd: socket.as_raw_fd(),
+        fd: stream.as_raw_fd(),
         events: libc::POLLOUT,
         revents: 0,
     };
@@ -424,7 +452,6 @@ fn connect(socket: OwnedFd, port: u16, timeout: Duration) -> io::Result<TcpStrea
             done => done?,
         }
     }
-    let stream = TcpStream::from(socket);
     if let Some(e) = stream.take_error()? {
         return Err(e);
     }
@@ -536,10 +563,9 @@ mod tests {
         let Network::Own(space) = Network::own().unwrap() else {
             unreachable!()
         };
-        // La réserve de départ, puis celle qui la remplace.
-        let mut all: Vec<_> = (0..=STREAMS).map(|_| space.stream().unwrap()).collect();
-        all.append(&mut space.streams.lock().unwrap());
-        assert_eq!(all.len(), 2 * STREAMS);
+        let all: Vec<_> = (0..STREAMS).map(|_| space.stream().unwrap()).collect();
+        // Toutes prêtées : un refus, jamais une copie du jeu.
+        assert!(space.stream().is_err());
         let more = [
             space.user.as_raw_fd(),
             space.net.as_raw_fd(),
@@ -548,7 +574,7 @@ mod tests {
         let copy = Network::Own(space.clone()).motors().unwrap();
         let fds = all
             .iter()
-            .map(AsRawFd::as_raw_fd)
+            .map(|s| s.as_raw_fd())
             .chain(more)
             .chain([copy.as_raw_fd()]);
         for fd in fds {
@@ -565,13 +591,15 @@ mod tests {
     #[test]
     fn a_refusal_in_the_child_comes_back() {
         let refused = || Err(io::Error::from_raw_os_error(libc::EPERM));
-        let e = from_child(refused, true).unwrap_err();
+        let e = from_child(refused).unwrap_err();
         assert_eq!(e.raw_os_error(), Some(libc::EPERM));
     }
 
     /// Écoute dans l'espace, sur un port libre.
     fn listen(space: &Space) -> (TcpListener, u16) {
-        let fd = space.stream().unwrap();
+        // Retirée de la réserve : elle ne sera plus prêtée.
+        let taken = space.streams.lock().unwrap().pop().unwrap();
+        let fd = OwnedFd::from(Arc::into_inner(taken).unwrap());
         let at = local(0);
         // SAFETY: `at` vit pendant l'appel, avec sa taille.
         unsafe {
@@ -593,13 +621,13 @@ mod tests {
             unreachable!()
         };
         let (server, port) = listen(space);
-        // Plus que la réserve : elle se refait.
-        for _ in 0..=STREAMS {
-            let mut game = network.connect(port, LIMIT).unwrap();
+        // Plus que la réserve : chaque prise ressert, neuve.
+        for _ in 0..4 * STREAMS {
+            let game = network.connect(port, LIMIT).unwrap();
             let (mut inside, _) = server.accept().unwrap();
             inside.write_all(b"oui").unwrap();
             let mut answer = [0; 3];
-            game.read_exact(&mut answer).unwrap();
+            (&*game).read_exact(&mut answer).unwrap();
             assert_eq!(&answer, b"oui");
         }
         let outside = Network::Shared.connect(port, LIMIT).unwrap_err();

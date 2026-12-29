@@ -34,7 +34,7 @@ public:
 		/** Changements réussis depuis l'ouverture. */
 		int32 Done = 0;
 		TArray<FVersion> Versions;
-		/** Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant une demande. */
+		/** Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant une demande. */
 		bool bOpenNetwork = false;
 	};
 

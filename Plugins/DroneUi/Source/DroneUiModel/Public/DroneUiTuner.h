@@ -44,7 +44,7 @@ struct FDroneUiTuner
 	int32 Done = 0;
 	/** Huit au plus, les plus récentes d'abord. */
 	TArray<FDroneUiTuningVersion> Versions;
-	/** Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant une demande. */
+	/** Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant une demande. */
 	bool bOpenNetwork = false;
 
 	bool operator==(const FDroneUiTuner&) const = default;

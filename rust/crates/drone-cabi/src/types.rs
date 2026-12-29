@@ -31,7 +31,8 @@ pub const DS_ERROR_AIR: i32 = 9;
 pub const DS_ERROR_WIND: i32 = 10;
 /// Leçon demandée sur une autre carte, avec un autre drone ou hors de la Terre.
 pub const DS_ERROR_LESSON: i32 = 11;
-/// Partie contre l'ordinateur, sur un système qui ne permet pas d'isoler Betaflight du réseau.
+/// Betaflight n'a pas pu être isolé du réseau : obligatoire dans une partie contre l'ordinateur, ou
+/// avec `DRONE_RESEAU=isole`.
 pub const DS_ERROR_NETWORK: i32 = 12;
 
 pub const DS_PHASE_STARTING: u32 = 0;
@@ -107,7 +108,7 @@ pub const DS_WORLD_NO_AIR: u64 = 0;
 pub const DS_WORLD_SETTINGS_KEPT: u64 = 1;
 /// Ports de Betaflight. `object` : `DS_NETWORK_*` ; `text` : le détail. Le vol continue.
 pub const DS_EVENT_NETWORK: u32 = 21;
-/// Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant ce vol. À
+/// Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant ce vol. À
 /// dire au joueur. Envoyé au lancement, puis une fois en vol.
 pub const DS_NETWORK_OPEN: u64 = 0;
 /// Betaflight est isolé, mais Configurator ne peut pas s'y brancher : port 5761 déjà pris.
@@ -1289,7 +1290,7 @@ pub const DS_TUNING_FILES: u32 = 13;
 pub const DS_TUNING_MISSING: u32 = 14;
 /// Il manque à la version choisie un réglage nécessaire au vol ; les réglages en place sont bons.
 pub const DS_TUNING_UNFIT_VERSION: u32 = 15;
-/// Le système refuse d'isoler Betaflight, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+/// Betaflight n'a pas pu être isolé, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
 pub const DS_TUNING_NETWORK: u32 = 16;
 
 /// Réglages du pilote, dans les unités de Betaflight.
@@ -1342,7 +1343,7 @@ pub struct DsTunerView {
     pub done: u32,
     /// Nom d'un réglage dans Betaflight, ou vide.
     pub name: [u8; 32],
-    /// 1 : le système refuse d'isoler Betaflight. Tout le réseau local peut le joindre pendant une
+    /// 1 : Betaflight n'a pas pu être isolé. Tout le réseau local peut le joindre pendant une
     /// demande : à dire au joueur.
     pub open_network: u32,
 }

@@ -49,7 +49,7 @@ impl DsTuner {
     pub fn open(drone: DroneContent, elf: PathBuf, workdir: PathBuf) -> Result<Self, Failure> {
         let forced = isolated(std::env::var_os("DRONE_RESEAU").as_deref())?;
         let bench = Bench {
-            // Si le système refuse l'isolement, l'écran le dit.
+            // Sans isolement, l'écran le dit.
             network: match Network::own() {
                 Ok(own) => Some(own),
                 Err(_) if forced => None,
@@ -178,7 +178,7 @@ fn run(mut bench: Bench, shared: &Shared, orders: &Receiver<Order>) {
 }
 
 struct Bench {
-    /// Rien : le système refuse l'isolement, et `DRONE_RESEAU=isole` interdit de s'en passer.
+    /// Rien : l'isolement a échoué, et `DRONE_RESEAU=isole` interdit de s'en passer.
     network: Option<Network>,
     paths: SitlPaths,
     required: Required,

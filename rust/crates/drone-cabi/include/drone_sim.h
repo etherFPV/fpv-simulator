@@ -68,7 +68,8 @@
 #define DS_ERROR_LESSON 11
 
 /*
- Partie contre l'ordinateur, sur un système qui ne permet pas d'isoler Betaflight du réseau.
+ Betaflight n'a pas pu être isolé du réseau : obligatoire dans une partie contre l'ordinateur, ou
+ avec `DRONE_RESEAU=isole`.
  */
 #define DS_ERROR_NETWORK 12
 
@@ -239,7 +240,7 @@
 #define DS_EVENT_NETWORK 21
 
 /*
- Le système refuse d'isoler Betaflight : tout le réseau local peut le joindre pendant ce vol. À
+ Betaflight n'a pas pu être isolé : tout le réseau local peut le joindre pendant ce vol. À
  dire au joueur. Envoyé au lancement, puis une fois en vol.
  */
 #define DS_NETWORK_OPEN 0
@@ -1111,7 +1112,7 @@
 #define DS_TUNING_UNFIT_VERSION 15
 
 /*
- Le système refuse d'isoler Betaflight, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
+ Betaflight n'a pas pu être isolé, et `DRONE_RESEAU=isole` interdit d'ouvrir ses ports.
  */
 #define DS_TUNING_NETWORK 16
 
@@ -2111,7 +2112,7 @@ typedef struct DsTunerView {
    */
   uint8_t name[32];
   /*
-   1 : le système refuse d'isoler Betaflight. Tout le réseau local peut le joindre pendant une
+   1 : Betaflight n'a pas pu être isolé. Tout le réseau local peut le joindre pendant une
    demande : à dire au joueur.
    */
   uint32_t open_network;

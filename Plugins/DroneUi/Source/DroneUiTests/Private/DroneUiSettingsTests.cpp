@@ -466,7 +466,7 @@ bool FDroneUiRiskTest::RunTest(const FString&)
 		TestTrue(TEXT("retour"), Q.M().Screen() == EDroneUiScreen::Betaflight);
 	}
 
-	// Système qui refuse d'isoler Betaflight : dit à l'ouverture, puis à chaque travail.
+	// Betaflight non isolé : dit à l'ouverture, puis à chaque travail.
 	for (const bool bOpen : { false, true })
 	{
 		FPilot Q;

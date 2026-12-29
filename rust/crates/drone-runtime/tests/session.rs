@@ -4,6 +4,8 @@ use drone_core::{Environment, World};
 use drone_params::DroneParams;
 use drone_runtime::*;
 use glam::{DQuat, DVec3};
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -437,6 +439,89 @@ fn configurator_saves_and_comes_back_through_the_relay() {
     f.take_off();
     drop(f);
     assert!(exposed_ports().unwrap().is_empty());
+}
+
+/// Défauts de page des enfants déjà finis : chaque copie du jeu par `fork` en ajoute.
+fn children() -> i64 {
+    // SAFETY: une structure vide est valide, et vit pendant l'appel.
+    unsafe {
+        let mut used: libc::rusage = std::mem::zeroed();
+        assert_eq!(libc::getrusage(libc::RUSAGE_CHILDREN, &mut used), 0);
+        used.ru_minflt
+    }
+}
+
+/// Un client en boucle, plus de fois que la réserve n'a de prises : copier le jeu en plein vol
+/// l'arrêterait plusieurs dizaines de ms. Le jeu parle toujours à Betaflight.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_client_in_a_loop_never_copies_the_game() {
+    let mut f = Flight::start_hidden("relais-boucle");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    let before = children();
+    for n in 0..80 {
+        let mut client = web(&[b"$M<\0\x01\x01"]);
+        let mut answer = [0; 3];
+        client.read_exact(&mut answer).unwrap();
+        assert_eq!(&answer, b"$M>", "client {n}");
+    }
+    assert_eq!(children(), before, "le jeu s'est copié pendant le vol");
+    let seen = f.session.snapshot().fc.seq;
+    assert!(f.wait(2.0, |s, _| s.fc.seq > seen + 5), "jeu muet");
+}
+
+/// Client du relais qui envoie ces paquets, un par un.
+fn web(packets: &[&[u8]]) -> TcpStream {
+    let mut client = TcpStream::connect(("127.0.0.1", CONFIGURATOR_PORT)).unwrap();
+    client.set_nodelay(true).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    for packet in packets {
+        // Coupé dès le premier paquet, le client peut ne plus pouvoir écrire.
+        let _ = client.write_all(packet);
+        std::thread::sleep(Duration::from_millis(60));
+    }
+    client
+}
+
+/// Une page web peut faire envoyer une demande HTTP à 127.0.0.1, avec du MSP dans son corps.
+#[test]
+#[ignore = "vrai Betaflight"]
+fn a_web_page_never_reaches_betaflight() {
+    let mut f = Flight::start_hidden("relais-page");
+    assert!(f.wait(20.0, |s, _| s.fc.seq > 0), "{:?}", f.seen);
+    // MSP_SET_NAME, puis la ligne de commande sans invite ouverte par l'octet 2.
+    let rename = b"\r\n\r\n$M<\x03\x0bWEBX";
+    let line = b"\r\n\r\n\x02set craft_name = WEB\n\x03";
+    let post = b"POST / HTTP/1.1\r\nHost: 127.0.0.1:5761";
+    let cases: [&[&[u8]]; 6] = [
+        &[post, rename],
+        &[post, line],
+        &[b"P", b"OST / HTTP/1.1", rename],
+        // Méthodes choisies par une page qui a détourné son propre nom de domaine.
+        &[b"$", b"M / HTTP/1.1", rename],
+        &[b"$M / HTTP/1.1", rename],
+        &[b"# / HTTP/1.1", b"\r\nset craft_name = WEB\r\n"],
+    ];
+    for (n, packets) in cases.into_iter().enumerate() {
+        let mut client = web(packets);
+        let mut answer = [0; 64];
+        // Fermé, ou coupé net : jamais une réponse, ni une attente.
+        let read = client.read(&mut answer);
+        let shut = match &read {
+            Ok(read) => *read == 0,
+            Err(e) => e.kind() == ErrorKind::ConnectionReset,
+        };
+        assert!(shut, "cas {n} : {read:?}");
+        drop(client);
+        assert_eq!(ask("craft_name").as_deref(), Some("-"), "cas {n}");
+    }
+    // Le vrai début de Configurator, octet par octet.
+    let mut client = web(&[b"$", b"M", b"<\0\x01\x01"]);
+    let mut answer = [0; 3];
+    client.read_exact(&mut answer).unwrap();
+    assert_eq!(&answer, b"$M>");
 }
 
 /// 5761 pris par un autre programme : dit une fois, et le vol a lieu.

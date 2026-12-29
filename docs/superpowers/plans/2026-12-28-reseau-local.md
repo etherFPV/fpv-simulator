@@ -47,7 +47,7 @@ Le jeu a trop de threads pour s'isoler lui-même : le système refuse. **Solutio
 
 - pas de programme de plus. `isoler.sh` et `drone-pilot` isolent un programme entier : le jeu y perdrait le réseau local dont la partie a besoin. Le même code sert donc dans un enfant du jeu (`fork`), qui crée l'espace, y ouvre des prises, les transmet et finit aussitôt ;
 - chaque Betaflight, configuration et relances comprises, rejoint l'espace juste avant de démarrer. Tout passe déjà par `Running::spawn` ;
-- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en prend une par connexion, dans une réserve de 64.
+- `SitlLink::with` accepte déjà une prise toute faite ; `MspClient` en prend une par connexion, dans une réserve de 16, et la rend.
 
 [Essayé] En Python, avec un parent à deux threads : UDP et TCP passent entre le parent et un programme isolé ; ses ports 9003 et 5762 sont invisibles dans les tables de la machine et lisibles par `/proc/<pid>/net` ; l'espace survit à la mort du programme qui l'a créé. **Non essayé** : sous `steam-run`, depuis Unreal, cadence à 1 kHz.
 
