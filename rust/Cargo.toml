@@ -14,7 +14,7 @@ publish = false
 arrayvec = { version = "0.7", default-features = false }
 rtrb = "0.3"
 triple_buffer = "9"
-base64 = "0.22"
+base64 = "0.23"
 blake3 = "1.8"
 content-id = { path = "crates/content-id" }
 doc-store = { path = "crates/doc-store" }
