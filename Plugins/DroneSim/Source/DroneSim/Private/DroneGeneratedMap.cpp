@@ -70,6 +70,7 @@ constexpr uint32 GroundRank = 0, GateRank = 1, BarkRank = 16;
 /** Rayon du bois au bas des modèles d'arbres, en cm : JOINT dans scripts/arbres.py. */
 constexpr double TreeRadius = 33;
 TAutoConsoleVariable<int32> CVarTrees(TEXT("DroneSim.Arbres"), 3, TEXT("0 : troncs seuls ; 1 : arbres ; 2 : arbres et leur ombre ; 3 : lisière autour de la carte en plus. Lu au chargement de la carte."));
+TAutoConsoleVariable<int32> CVarHorizon(TEXT("DroneSim.Horizon"), 1, TEXT("Prolonge le sol jusqu'à l'horizon. 0 : non ; 1 : hors des forêts, où il coûte environ 0,1 ms par image ; 2 : partout, 1,5 ms de plus en forêt. Lu au début du vol."));
 /** Relief autour de la carte, en cm : MARGIN_M dans map-core. */
 constexpr double GroundMargin = 5000;
 /** Lisière, en cm hors de la carte : sur ce relief, puis sur le lointain. */
@@ -631,6 +632,11 @@ UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TAr
 	Ground->RegisterComponent();
 	GroundParts.Add(Ground);
 	return Ground;
+}
+
+bool ADroneGeneratedMap::WantsHorizon() const
+{
+	return CVarHorizon.GetValueOnGameThread() > (bForest ? 1 : 0);
 }
 
 UMaterialInstanceDynamic* ADroneGeneratedMap::AddHorizon()

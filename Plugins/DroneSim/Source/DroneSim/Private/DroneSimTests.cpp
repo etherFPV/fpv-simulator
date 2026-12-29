@@ -549,6 +549,7 @@ bool FDroneSimWoodTest::RunTest(const FString&)
 	if (TestTrue(TEXT("carte lue ") + Map->GetError(), Map->GetView() != nullptr))
 	{
 		TestTrue(TEXT("forêt"), Map->IsForest());
+		TestFalse(TEXT("sans horizon prolongé"), Map->WantsHorizon());
 		TArray<FTransform> Trees, Edge;
 		TInlineComponentArray<UInstancedStaticMeshComponent*> Parts(Map);
 		for (const UInstancedStaticMeshComponent* Part : Parts)
@@ -1184,6 +1185,7 @@ bool FDroneSimLookTest::RunTest(const FString&)
 	auto* After = World->SpawnActor<ADroneGeneratedMap>();
 	After->bManga = true;
 	After->Load(TEXT("bando"), Catalog);
+	TestTrue(TEXT("sol prolongé hors des forêts"), After->WantsHorizon());
 	After->AddHorizon();
 	auto* Sun = World->SpawnActor<ADirectionalLight>();
 	Sun->SetMobility(EComponentMobility::Movable);
