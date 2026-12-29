@@ -13,7 +13,21 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "RHI.h"
+#include "RenderTimer.h"
+#include "UObject/UObjectGlobals.h"
 #include "UnrealClient.h"
+
+FDroneRenderTest::FDroneRenderTest()
+{
+	GarbageBefore = FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddLambda([this] { GarbageStart = FPlatformTime::Seconds(); });
+	GarbageAfter = FCoreUObjectDelegates::GetPostGarbageCollect().AddLambda([this] { GarbageMs += 1000 * (FPlatformTime::Seconds() - GarbageStart); });
+}
+
+FDroneRenderTest::~FDroneRenderTest()
+{
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Remove(GarbageBefore);
+	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(GarbageAfter);
+}
 
 static FString Summary(TArray<double>& Values)
 {
@@ -122,7 +136,13 @@ bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const F
 	{
 		Frames.Add(1000 * (Now - Last));
 		Gpu.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
+		if (Frames.Last() > 20)
+		{
+			auto Ms = [](uint32 Cycles) { return double(FPlatformTime::ToMilliseconds(Cycles)); };
+			Long.Add({ Elapsed, Frames.Last(), Ms(GGameThreadTime), Ms(GGameThreadWaitTime), Ms(GRenderThreadTime), Ms(GRHIThreadTime), Ms(GSwapBufferTime), GarbageMs });
+		}
 	}
+	GarbageMs = 0;
 	Last = Now;
 	// Le même trajet, en accéléré, sert à préparer les images et les matériaux.
 	const double Share = Elapsed < Warm ? Elapsed / Warm : FMath::Min((Elapsed - Warm) / Length, 1.0);
@@ -167,6 +187,10 @@ bool FDroneRenderTest::Tick(AActor& Eye, const UCameraComponent& Camera, const F
 	}
 	const int32 Count = Frames.Num();
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU images=%d image_ms=%s gpu_ms=%s (médiane/p99/max)"), Count, *Summary(Frames), *Summary(Gpu));
+	for (const FLong& One : MakeArrayView(Long).Left(40))
+	{
+		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_IMAGE_LONGUE t=%.2f ms=%.1f jeu=%.1f attente=%.1f rendu=%.1f rhi=%.1f echange=%.1f ramassage=%.1f"), One.At, One.Ms, One.Game, One.GameWait, One.Render, One.Rhi, One.Swap, One.Garbage);
+	}
 	if (!GhostTimes.IsEmpty())
 	{
 		UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_RENDU_FANTOMES trois_us=%s (médiane/p99/max)"), *Summary(GhostTimes));
