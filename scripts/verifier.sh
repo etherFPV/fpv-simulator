@@ -102,27 +102,29 @@ journaux() {
   git grep -nE 'UE_CLOG\([^,]*[A-Za-z0-9_]\(' "$@" -- ':/Plugins' ':/Source' || code=$?
   [ "$code" = 1 ] || { echo "ÉCHEC : appel dans la condition d'un journal, absent de la version Shipping" >&2; return 1; }
 }
-# Tout ce que lisent les essais Rust, fichiers nouveaux compris : le dépôt, sauf le C++ du jeu.
-hors_cpp() {
-  { git ls-files -z --cached --others --exclude-standard -- . ':!Source' ':!Plugins/*/Source/*' | xargs -0 sha256sum
+# Tout ce que lisent les essais Rust, fichiers nouveaux compris : le dépôt, sauf le C++ du jeu et les textes
+# qu'aucun programme ne lit. Le reste de `docs` compte : un essai lit les fiches de `docs/formation-a2`.
+lu_par_rust() {
+  { git ls-files -z --cached --others --exclude-standard -- . ':!Source' ':!Plugins/*/Source/*' \
+      ':!docs/superpowers' ':!docs/etudes' ':!docs/decisions.md' ':!docs/tests.md' | xargs -0 sha256sum
     command -v cargo-nextest gcc; } 2>&1 | sha256sum
 }
 DEJA_VU="$PWD/travail/rust-reussi.txt"
-EMPREINTE="$(hors_cpp)"
+EMPREINTE="$(lu_par_rust)"
 for m in rust; do
   pushd "$m" >/dev/null
   verrou -s || { echo "Une mesure bloque les contrôles depuis 5 min" >&2; exit 1; }
   [ "$NIVEAU" = mesures ] || etape journaux journaux
   [ "$NIVEAU" = mesures ] || etape textes-vol python3 "$OLDPWD/scripts/textes-vol.py"
   if [ "$NIVEAU" = rapide ] && [ "$(cat "$DEJA_VU" 2>/dev/null)" = "$EMPREINTE" ]; then
-    echo "Rust déjà contrôlé : seul le C++ du jeu a changé depuis"
+    echo "Rust déjà contrôlé : seuls le C++ du jeu ou des documents ont changé depuis"
   elif [ "$NIVEAU" != mesures ]; then
     etape format cargo fmt --check
     etape clippy cargo clippy -q --all-targets -- -D warnings
     etape tests essais cargo nextest run --cargo-quiet --status-level slow
     etape api-c "$OLDPWD/scripts/essai-c.sh"
     etape decors python3 "$OLDPWD/scripts/essai-decors.py"
-    [ "$(cd "$OLDPWD" && hors_cpp)" != "$EMPREINTE" ] || echo "$EMPREINTE" >"$DEJA_VU"
+    [ "$(cd "$OLDPWD" && lu_par_rust)" != "$EMPREINTE" ] || echo "$EMPREINTE" >"$DEJA_VU"
   fi
   if [ "$NIVEAU" = complet ]; then
     etape licences cargo deny --log-level error check licenses bans sources

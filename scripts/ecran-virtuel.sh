@@ -17,7 +17,8 @@ mkdir -p "$RACINE/.nix" "$RACINE/travail"
 NOM="drone-simul-$$"
 COQUE=kiosk
 [ -z "${ECRAN_FENETRES:-}" ] || COQUE=desktop
-JOURNAL="$RACINE/travail/ecran-virtuel.txt"
+# Un journal par écran : plusieurs essais peuvent tourner ensemble. Le dernier fini reste dans ecran-virtuel.txt.
+JOURNAL="$RACINE/travail/ecran-virtuel-$$.txt"
 "$RACINE/.nix/weston-corrige/bin/weston" --backend=headless --renderer=gl --shell="$COQUE" --width=1920 --height=1080 \
   --refresh-rate=60000 --socket="$NOM" --idle-time=0 --no-config --debug >"$JOURNAL" 2>&1 &
 ECRAN=$!
@@ -29,6 +30,7 @@ finir() {
     echo "ÉCHEC : l'écran virtuel s'est arrêté pendant l'essai, voir $garde" >&2
     [ "$code" != 0 ] || code=1
   fi
+  mv -f "$JOURNAL" "$RACINE/travail/ecran-virtuel.txt"
   exit "$code"
 }
 trap finir EXIT
@@ -37,5 +39,5 @@ for _ in $(seq 100); do
   kill -0 "$ECRAN" 2>/dev/null || break
   sleep 0.1
 done
-[ -S "$XDG_RUNTIME_DIR/$NOM" ] || { echo "ÉCHEC : pas d'écran virtuel, voir $JOURNAL" >&2; exit 1; }
+[ -S "$XDG_RUNTIME_DIR/$NOM" ] || { echo "ÉCHEC : pas d'écran virtuel, voir travail/ecran-virtuel.txt" >&2; exit 1; }
 env -u DISPLAY WAYLAND_DISPLAY="$NOM" SDL_VIDEODRIVER=wayland SDL_VIDEO_DRIVER=wayland "$@"
