@@ -3,6 +3,7 @@
 # Usage : scripts/ui.sh compiler
 #         scripts/ui.sh essai      essais sans affichage
 #         scripts/ui.sh captures   essais avec image, et captures dans travail/captures-ui
+#         scripts/ui.sh cout       temps d'une image de l'atelier, avec et sans le drone qui tourne : à demander, machine calme
 #         scripts/ui.sh fenetre    vrai jeu quitté pendant l'essai d'une taille de fenêtre, puis relancé
 #         scripts/ui.sh betaflight vrai Betaflight : port fermé en vol ; réglage choisi, appliqué, relu, refusé ; établi, logiciel ouvert, sauvegarde gardée ; sans image figée
 #         scripts/ui.sh extensions vraies archives : une abîmée refusée, installer, version plus ancienne, version de secours, retirer sans perdre un record
@@ -43,14 +44,14 @@ essais() {
   ! grep -aq 'Result={Fail' "$sortie" && grep -aq 'TEST COMPLETE. EXIT CODE: 0' "$sortie" || { echo "ÉCHEC : voir $sortie" >&2; exit 1; }
 }
 case "${1:-}" in
-  essai|captures|fenetre|betaflight|extensions)
+  essai|captures|cout|fenetre|betaflight|extensions)
     # Réglages et records d'essai, comme `unreal.sh essai-menus` : ceux du pilote ne sont ni lus ni changés.
     rm -rf "$J/config" "$J/donnees"
     export XDG_CONFIG_HOME="$J/config" XDG_DATA_HOME="$J/donnees" ;;
 esac
 case "${1:-}" in
   compiler) exec "$RACINE/scripts/unreal.sh" compiler ;;
-  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDuree AtelierEffet AtelierEtiquettes AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille Duel EnVol Etabli Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
+  essai) essais DroneUi. "Ambiance Appareils Assistant Atelier AtelierBrouillon AtelierDessin AtelierDuree AtelierEffet AtelierEtiquettes AtelierForme AtelierMessages AtelierOrigine AtelierRate AtelierRefus Brouillon Catalogue Commandes Course Decor DroneConseille Duel EnVol Etabli Etat ExtensionsAccueil ExtensionsInstaller ExtensionsRefus ExtensionsRetirer ExtensionsTextes ImageRevient Isolement Lecons LeconsLiaison LeconsManette LeconsVol Listes Manche Meteo Modes Mondes Navigation Options Place Portiques Problemes Records Reglages Risque Style Textes VentMurs Vol" -nullrhi ;;
   captures)
     IMAGE=(-RenderOffscreen -windowed -ResX=1920 -ResY=1080)
     essais DroneUiImage.Captures Captures "${IMAGE[@]}"
@@ -58,6 +59,7 @@ case "${1:-}" in
     # À part : une autre fenêtre prendrait le clavier au jeu.
     essais DroneUiImage.Demonstration Demonstration -DroneUiDemo "${IMAGE[@]}"
     ;;
+  cout) essais DroneUiCout. Atelier -RenderOffscreen -windowed -ResX=1920 -ResY=1080 ;;
   fenetre)
     INI="$J/GameUserSettings.ini"
     mkdir -p "$J"
@@ -124,5 +126,5 @@ case "${1:-}" in
     [ "$suite" = "$base $((base + 1)) $((base + 1)) $((base + 1)) $base" ] || { echo "ÉCHEC : contenus du jeu, l'un après l'autre : $suite" >&2; exit 1; }
     ;;
   demo) lancer -DroneUiDemo -windowed -ResX=1920 -ResY=1080 "${@:2}" ;;
-  *) sed -n 3,9p "$0" >&2; exit 2 ;;
+  *) sed -n 3,10p "$0" >&2; exit 2 ;;
 esac

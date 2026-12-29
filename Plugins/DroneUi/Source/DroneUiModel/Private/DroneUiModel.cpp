@@ -824,6 +824,7 @@ void FDroneUiModel::Back()
 		{
 			bShopAsk |= !(Drawn == BeforeDrawn);
 			Drawn = BeforeDrawn;
+			bShapeTab = bBeforeTab;
 		}
 	}
 	else if (IsMore())
@@ -944,8 +945,8 @@ void FDroneUiModel::Click(int32 Row)
 
 void FDroneUiModel::PadStick(const FVector2D& Stick, double Now)
 {
-	// L'écran Commandes et l'établi montrent les manches : les bouger ne doit rien y changer.
-	if (Current == EDroneUiScreen::Controls || Current == EDroneUiScreen::Bench)
+	// L'écran Commandes et l'établi montrent les manches : les bouger ne doit rien y changer. À l'atelier, le manche tourne le drone.
+	if (Current == EDroneUiScreen::Controls || Current == EDroneUiScreen::Bench || Current == EDroneUiScreen::Workshop)
 	{
 		return;
 	}
@@ -1240,7 +1241,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		if (!All.Num() && !bContent)
 		{
 			Row.Value = Current == EDroneUiScreen::PreFlight ? FString() : bHangar ? HangarValue(i) : MoreValue(i);
-			Row.Count = HoldEnd && i == Selected() ? Texts.Get(TEXT("commun.tenu")) : Current == EDroneUiScreen::Details && i < RowCount() - 1 ? ShopSource() : FString();
+			Row.Count = HoldEnd && i == Selected() ? Texts.Get(TEXT("commun.tenu")) : Current == EDroneUiScreen::Details && i < RowCount() - 2 ? ShopSource() : FString();
 			continue;
 		}
 		const int32 At = Rank(i);
@@ -1250,7 +1251,7 @@ TArray<FDroneUiModel::FRow> FDroneUiModel::Rows() const
 		}
 		else if (IsMore())
 		{
-			Row.Value = Texts.Get(IsDeep() ? TEXT("rates.force.perso") : IsShop() ? TEXT("atelier.piece.inconnue") : TEXT("commandes.absent"));
+			Row.Value = Texts.Get(IsDeep() ? TEXT("rates.force.perso") : IsShop() ? (bShapeTab ? TEXT("atelier.chassis.autre") : TEXT("atelier.piece.inconnue")) : TEXT("commandes.absent"));
 		}
 		else
 		{
@@ -1478,6 +1479,14 @@ TArray<FDroneUiModel::FPair> FDroneUiModel::Help() const
 	if (LastInput != EDroneUiInput::Radio && !bEdit && bValues && Options(Selected()).Num() > 1)
 	{
 		Out.Add(Gesture(TEXT("changer"), TEXT("changer")));
+	}
+	if (Current == EDroneUiScreen::Workshop && LastInput != EDroneUiInput::Radio && !bEdit)
+	{
+		if (LastInput != EDroneUiInput::Keyboard)
+		{
+			Out.Add(Gesture(TEXT("tourner"), TEXT("tourner")));
+		}
+		Out.Add(Gesture(TEXT("eclater"), TEXT("eclater")));
 	}
 	Out.Add(Gesture(TEXT("retour"), bEdit ? TEXT("annuler") : TEXT("retour")));
 	return Out;

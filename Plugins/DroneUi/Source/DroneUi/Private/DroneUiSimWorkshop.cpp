@@ -7,6 +7,19 @@ DEFINE_LOG_CATEGORY_STATIC(LogDroneUiWorkshop, Log, All);
 
 static_assert(DroneUiSlots == FDroneSimWorkshop::Slots && (int32)EDroneUiWorkshopAction::Stop == (int32)FDroneSimWorkshop::EAction::Stop);
 
+static_assert((int32)EDroneUiLayout::Fixed == 4 && UE_ARRAY_COUNT(FDroneSimWorkshop::FShape::Sizes) == DroneUiSizes && UE_ARRAY_COUNT(FDroneSimWorkshop::FView::Starts) == DroneUiLayouts);
+
+static FDroneUiShape FromShape(const FDroneSimWorkshop::FShape& In)
+{
+	FDroneUiShape Out;
+	Out.Layout = (EDroneUiLayout)In.Layout;
+	for (int32 i = 0; i < DroneUiSizes; ++i)
+	{
+		Out.Sizes[i] = In.Sizes[i];
+	}
+	return Out;
+}
+
 static TOptional<FDroneUiReport> FromWorkshop(const TOptional<FDroneSimWorkshop::FReport>& In)
 {
 	if (!In)
@@ -23,6 +36,8 @@ static TOptional<FDroneUiReport> FromWorkshop(const TOptional<FDroneSimWorkshop:
 		Out.Endurance[i] = In->Endurance[i];
 	}
 	Out.Source = (EDroneUiSource)In->Source;
+	Out.FrontShare = In->FrontShare;
+	Out.Agility = In->Agility;
 	return Out;
 }
 
@@ -34,7 +49,7 @@ EDroneUiPrepared FDroneUiSimBackend::Prepared(const FString& Drone, const FStrin
 
 void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 {
-	if (Shop && ShopSeen.bKept && !ShopSeen.bBusy)
+	if (Shop && bShopWrote && ShopSeen.bKept && !ShopSeen.bBusy)
 	{
 		// La liste se relit hors du fil du jeu : montrer déjà le drone gardé, sans sa masse, qu'elle dira.
 		const FDroneUiBuild& Kept = ShopSeen.Drones[ShopSeen.Draft.Drone];
@@ -50,6 +65,10 @@ void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 		Sim.CloseWorkshop(MoveTemp(Shop));
 	}
 	ShopSeen = {};
+	ShopModels[0].Reset();
+	ShopModels[1].Reset();
+	ShopDrawn = INDEX_NONE;
+	bShopWrote = false;
 	// Ouvert à la première lecture : le précédent, ou un vol, se ferme peut-être encore.
 	ShopSeen.bBusy = bKeep;
 }
@@ -79,7 +98,7 @@ FDroneUiWorkshop FDroneUiSimBackend::Workshop()
 		ShopSeen.Drones.Reset();
 		for (const FDroneSimWorkshop::FDrone& One : Shop->Drones())
 		{
-			ShopSeen.Drones.Add({ One.Id, One.Name, One.bModel, (EDroneUiCheck)One.Check, { One.Parts[0], One.Parts[1], One.Parts[2] } });
+			ShopSeen.Drones.Add({ One.Id, One.Name, One.bModel, (EDroneUiCheck)One.Check, { One.Parts[0], One.Parts[1], One.Parts[2] }, FromShape(One.Shape) });
 		}
 		for (int32 i = 0; i < DroneUiSlots; ++i)
 		{
@@ -97,7 +116,19 @@ FDroneUiWorkshop FDroneUiSimBackend::Workshop()
 	ShopSeen.Done = View.Done;
 	ShopSeen.Problem = View.Problem;
 	ShopSeen.Failed = View.Failed;
-	ShopSeen.Draft = { View.Drone, { View.Parts[0], View.Parts[1], View.Parts[2] } };
+	ShopSeen.Draft = { View.Drone, { View.Parts[0], View.Parts[1], View.Parts[2] }, FromShape(View.Shape) };
+	ShopSeen.Low = FromShape(View.Low);
+	ShopSeen.High = FromShape(View.High);
+	for (int32 i = 0; i < DroneUiLayouts; ++i)
+	{
+		ShopSeen.Starts[i] = FromShape(View.Starts[i]);
+	}
+	if (!View.bBusy && View.Done != ShopDrawn)
+	{
+		ShopDrawn = View.Done;
+		ShopModels[0] = Shop->Model(false);
+		ShopModels[1] = Shop->Model(true);
+	}
 	ShopSeen.Before = FromWorkshop(View.Before);
 	ShopSeen.After = FromWorkshop(View.After);
 	ShopSeen.Findings.Reset();
@@ -112,7 +143,12 @@ void FDroneUiSimBackend::TryParts(const FDroneUiDraft& Wanted)
 {
 	if (Shop)
 	{
-		Shop->Try(Wanted.Drone, Wanted.Parts);
+		FDroneSimWorkshop::FShape Shape{ (int32)Wanted.Shape.Layout };
+		for (int32 i = 0; i < DroneUiSizes; ++i)
+		{
+			Shape.Sizes[i] = Wanted.Shape.Sizes[i];
+		}
+		Shop->Try(Wanted.Drone, Wanted.Parts, Shape);
 	}
 }
 
@@ -120,6 +156,12 @@ void FDroneUiSimBackend::WorkshopDo(EDroneUiWorkshopAction Action)
 {
 	if (Shop)
 	{
+		bShopWrote |= Action != EDroneUiWorkshopAction::Stop;
 		Shop->Do((FDroneSimWorkshop::EAction)Action);
 	}
+}
+
+TSharedPtr<const FDroneSimModel> FDroneUiSimBackend::Drawing(bool bKept)
+{
+	return ShopModels[bKept];
 }

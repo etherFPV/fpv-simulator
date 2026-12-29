@@ -83,6 +83,7 @@ public:
 	virtual FDroneUiWorkshop Workshop() override { return bWorkshopKept ? FakeWorkshop : FDroneUiWorkshop(); }
 	virtual void TryParts(const FDroneUiDraft& Wanted) override;
 	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
+	virtual TSharedPtr<const FDroneSimModel> Drawing(bool bKept) override { return FakeDrawings[bKept]; }
 	virtual void Copy(const FString& Text) override { Copied = Text; }
 	virtual FDroneUiWindow Window() const override { return FakeWindow; }
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override { return bFullscreen ? TArray<FIntPoint>{ { 1280, 720 }, { 1920, 1080 } } : TArray<FIntPoint>{ { 1280, 720 }, { 1600, 900 } }; }
@@ -109,6 +110,8 @@ public:
 	TOptional<EDroneUiTunerAction> TunerAsked;
 	int32 TunerValue = 0;
 	FDroneUiWorkshop FakeWorkshop;
+	/** Brouillon, puis drone gardé. */
+	TSharedPtr<const FDroneSimModel> FakeDrawings[2];
 	bool bWorkshopKept = false;
 	/** Vrai : la vérification dure jusqu'à `EndCheck`. */
 	bool bLongCheck = false;

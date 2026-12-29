@@ -10,12 +10,14 @@ const FDroneUiTheme& DroneUiStyle::Theme(bool bNight, bool bDistinct)
 	static const FDroneUiTheme Day = {
 		Hex(TEXT("ffffff")), Hex(TEXT("ffffff")), Hex(TEXT("14213d")), Hex(TEXT("b8006e")), Hex(TEXT("ffffff")), Hex(TEXT("14213d")),
 		Hex(TEXT("a9d3ec")), Hex(TEXT("ffffff")), Hex(TEXT("8fa35c")),
-		{ Hex(TEXT("e9edc9")), Hex(TEXT("dfe8b9")), Hex(TEXT("d3e0a6")), Hex(TEXT("c7d893")), Hex(TEXT("bcd083")) }, 0.55
+		{ Hex(TEXT("e9edc9")), Hex(TEXT("dfe8b9")), Hex(TEXT("d3e0a6")), Hex(TEXT("c7d893")), Hex(TEXT("bcd083")) }, 0.55,
+		{ Hex(TEXT("454d5b")), Hex(TEXT("93a1b5")), Hex(TEXT("b06a3a")), Hex(TEXT("4aa5f2")), Hex(TEXT("2f9a83")), Hex(TEXT("30343c")), Hex(TEXT("ffc23a")), Hex(TEXT("22265e")) }
 	};
 	static const FDroneUiTheme Night = {
 		Hex(TEXT("0b1220")), Hex(TEXT("1b2b45")), Hex(TEXT("e8eef8")), Hex(TEXT("ff4fb0")), Hex(TEXT("0b1220")), Hex(TEXT("5b7fa8")),
 		Hex(TEXT("0b1220")), Hex(TEXT("24406a")), Hex(TEXT("3d5a80")),
-		{ Hex(TEXT("1a2c49")), Hex(TEXT("172741")), Hex(TEXT("132138")), Hex(TEXT("101b2f")), Hex(TEXT("0d1626")) }, 0.9
+		{ Hex(TEXT("1a2c49")), Hex(TEXT("172741")), Hex(TEXT("132138")), Hex(TEXT("101b2f")), Hex(TEXT("0d1626")) }, 0.9,
+		{ Hex(TEXT("454d5b")), Hex(TEXT("93a1b5")), Hex(TEXT("b06a3a")), Hex(TEXT("4aa5f2")), Hex(TEXT("2f9a83")), Hex(TEXT("30343c")), Hex(TEXT("ffc23a")), Hex(TEXT("22265e")) }
 	};
 	// Jaune la nuit, bleu le jour : ni rose, ni rouge, ni vert. Le contraste de luminosité suffit seul.
 	auto Distinct = [&](FDroneUiTheme Out, const TCHAR* Active)

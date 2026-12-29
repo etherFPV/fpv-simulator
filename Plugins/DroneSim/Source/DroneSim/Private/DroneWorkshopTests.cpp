@@ -64,7 +64,7 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 			return false;
 		}
 		const int32 Wanted[] = { INDEX_NONE, INDEX_NONE, Part }, Same[] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
-		Shop->Try(Drone, Wanted);
+		Shop->Try(Drone, Wanted, Shop->Drones()[Drone].Shape);
 		Idle();
 		Shop->Do(FDroneSimWorkshop::EAction::Keep);
 		Idle();
@@ -75,7 +75,7 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 		}
 		Id = Shop->Drones()[View.Drone].Id;
 		Kept = View.After->Mass;
-		Shop->Try(0, Same);
+		Shop->Try(0, Same, Shop->Drones()[0].Shape);
 		const double Start = FPlatformTime::Seconds();
 		Sim->CloseWorkshop(MoveTemp(Shop));
 		const double Ms = 1000 * (FPlatformTime::Seconds() - Start);

@@ -158,8 +158,8 @@ bool FDroneUiFollowTest::RunTest(const FString&)
 	// Un montage gardé sur Mars vole sur Terre.
 	H.Play({ Accept, Right });
 	H.Press(EDroneUiHangar::Hardware);
-	H.Play({ Down, Down, Down, Down, Accept });
-	for (int32 i = 0; i < 4; ++i)
+	H.Play({ Down, Down, Down, Down, Down, Accept });
+	for (int32 i = 0; i < 3; ++i)
 	{
 		H.Play({ Down });
 	}
@@ -201,14 +201,14 @@ bool FDroneUiOwnBuildTest::RunTest(const FString&)
 	TestEqual(TEXT("livré"), H.Value(EDroneUiHangar::Hardware), FString(TEXT("Fixe")));
 	H.Menu->Hover((int32)EDroneUiHangar::Hardware);
 	TestTrue(TEXT("l'autre drone est nommé"), H.Menu->Subtitle().Contains(TEXT("5 pouces générique")));
-	H.Play({ Accept, Down, Down, Down, Down, Accept, Back });
+	H.Play({ Accept, Down, Down, Down, Down, Down, Accept, Back });
 	TestTrue(TEXT("gardé : c'est lui"), H.In(EDroneUiScreen::Hangar) && H.Fake->Keeps == 1 && H.Menu->Choice().Drone.StartsWith(TEXT("local/")) && H.Value(EDroneUiHangar::Hardware) == TEXT("Ton montage"));
 	const TArray<FDroneUiModel::FPair> Sheet = H.Menu->Sheet();
 	TestTrue(TEXT("fiche : quatre lignes, réalisme dit"), Sheet.Num() == 4 && Sheet[3].Detail == TEXT("Non calé sur un vrai vol"));
 
 	FHangar Q;
 	const FString Before = Q.Menu->Choice().Drone;
-	Q.Play({ Back, Down, Down, Accept, Down, Down, Down, Down, Accept, Back });
+	Q.Play({ Back, Down, Down, Accept, Down, Down, Down, Down, Down, Accept, Back });
 	TestTrue(TEXT("de l'accueil : retour à l'accueil, drone gardé"), Q.In(EDroneUiScreen::Home) && Q.Fake->Keeps == 1 && Q.Menu->Choice().Drone == Before);
 	return true;
 }

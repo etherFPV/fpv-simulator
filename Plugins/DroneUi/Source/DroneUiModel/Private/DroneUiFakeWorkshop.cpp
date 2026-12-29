@@ -9,14 +9,19 @@ void FDroneUiFakeBackend::KeepWorkshop(bool bKeep)
 		FakeWorkshop.Parts[0] = { { {}, 0.0042, { 0.127, 0.109, 3 } }, { {}, 0.0036, { 0.122, 0.102, 3 } }, { TEXT("Grande hélice d'atelier au nom très long"), 0.006, { 0.152, 0.114, 2 } } };
 		FakeWorkshop.Parts[1] = { { {}, 0.032, { 1900 } }, { {}, 0.034, { 1700 } } };
 		FakeWorkshop.Parts[2] = { { {}, 0.21, { 6, 1.3 } }, { {}, 0.236, { 6, 1.48 } }, { {}, 0.34, { 6, 2.2 } } };
-		FakeWorkshop.Drones.Add({ {}, TEXT("5 pouces générique"), true, EDroneUiCheck::Never, { 0, 0, 0 } });
+		FakeWorkshop.Drones.Add({ {}, TEXT("5 pouces générique"), true, EDroneUiCheck::Never, { 0, 0, 0 }, { EDroneUiLayout::X, { 0.1103, 0.1103, -0.018, 25 } } });
+		FakeWorkshop.Low = { EDroneUiLayout::X, { 0.088, 0.088, -0.06, 0 } };
+		FakeWorkshop.High = { EDroneUiLayout::X, { 0.123, 0.123, 0.02, 60 } };
+		FakeWorkshop.Starts[0] = FakeWorkshop.Drones[0].Shape;
+		FakeWorkshop.Starts[1] = { EDroneUiLayout::StretchedX, { 0.1103, 0.1103, -0.018, 25 } };
+		FakeWorkshop.Starts[2] = { EDroneUiLayout::DeadCat, { 0.115, 0.115, -0.037, 25 } };
 	}
 	bWorkshopKept = bKeep;
 	FakeWorkshop.bBusy = FakeWorkshop.bFlying = false;
 	if (FakeWorkshop.Drones.Num())
 	{
 		FakeWorkshop.Problem = 0;
-		Judge({});
+		Judge({ 0, { INDEX_NONE, INDEX_NONE, INDEX_NONE }, FakeWorkshop.Drones[0].Shape });
 	}
 	FakeWorkshop.Done = 0;
 }
@@ -26,7 +31,7 @@ void FDroneUiFakeBackend::Judge(const FDroneUiDraft& Wanted)
 	FDroneUiWorkshop& W = FakeWorkshop;
 	const FDroneUiBuild& Drone = W.Drones[Wanted.Drone];
 	W.Draft = Wanted;
-	bool bSame = true;
+	bool bSame = Wanted.Shape == Drone.Shape;
 	for (int32 i = 0; i < DroneUiSlots; ++i)
 	{
 		W.Draft.Parts[i] = Wanted.Parts[i] == INDEX_NONE ? Drone.Parts[i] : Wanted.Parts[i];
@@ -34,7 +39,7 @@ void FDroneUiFakeBackend::Judge(const FDroneUiDraft& Wanted)
 	}
 	W.bKept = bSame && !Drone.bModel;
 	W.Findings.Reset();
-	auto Report = [&](const int32 (&Parts)[DroneUiSlots]) -> TOptional<FDroneUiReport>
+	auto Report = [&](const int32 (&Parts)[DroneUiSlots], const FDroneUiShape& Shape) -> TOptional<FDroneUiReport>
 	{
 		for (const int32 Part : Parts)
 		{
@@ -48,6 +53,8 @@ void FDroneUiFakeBackend::Judge(const FDroneUiDraft& Wanted)
 		Out.Mass = 0.35 + 4 * Prop.Mass + 4 * Motor.Mass + Battery.Mass;
 		Out.Thrust = 5.7 / Out.Mass;
 		Out.Current = 109;
+		Out.FrontShare = 0.54 + 4 * (Shape.Sizes[2] + 0.018);
+		Out.Agility = FVector2D(162 / Shape.Sizes[0], 106 / Shape.Sizes[1]);
 		Out.Hover = FVector2D(0.34, 0.41) * Out.Mass;
 		for (int32 i = 0; i < 4; ++i)
 		{
@@ -55,13 +62,21 @@ void FDroneUiFakeBackend::Judge(const FDroneUiDraft& Wanted)
 		}
 		return Out;
 	};
-	W.Before = Report(Drone.Parts);
-	W.After = Report(W.Draft.Parts);
+	W.Before = Report(Drone.Parts, Drone.Shape);
+	W.After = Report(W.Draft.Parts, W.Draft.Shape);
 	W.Problem = W.After ? 0 : 11;
 	if (W.Draft.Parts[0] == 2)
 	{
 		// Des hélices de 152 mm se touchent.
 		W.Findings.Add({ 1, true, -12.4, 0, 0, 0 });
+	}
+	if (FMath::Min(W.Draft.Shape.Sizes[0], W.Draft.Shape.Sizes[1]) < 0.09)
+	{
+		W.Findings.Add({ 1, true, -1.5, 0 });
+	}
+	if (W.Draft.Shape.Layout == EDroneUiLayout::DeadCat && W.Draft.Shape.Sizes[2] > -0.035)
+	{
+		W.Findings.Add({ 12, false, 15.3, 10 });
 	}
 	if (W.Draft.Parts[2] == 2)
 	{
@@ -133,7 +148,8 @@ void FDroneUiFakeBackend::WorkshopDo(EDroneUiWorkshopAction Action)
 	{
 		Drone.Parts[i] = W.Draft.Parts[i];
 	}
-	Judge({ Rank });
+	Drone.Shape = W.Draft.Shape;
+	Judge({ Rank, { INDEX_NONE, INDEX_NONE, INDEX_NONE }, Drone.Shape });
 	FDroneUiDrone* Listed = FakeDrones.FindByPredicate([&](const FDroneUiDrone& D) { return D.Id == Drone.Id; });
 	Listed->Mass = W.After->Mass;
 	Listed->bCheckFailed = false;

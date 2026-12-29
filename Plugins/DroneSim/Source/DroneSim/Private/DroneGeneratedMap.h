@@ -83,8 +83,6 @@ private:
 	/** Lisière entre ces deux distances de la carte, en cm, si elle a une forêt. */
 	void AddEdge(const TCHAR* Name, double Near, double Far);
 	void AddShape(const DsMesh& Mesh, uint32 Rank);
-	/** Forme d'un maillage. `Points` : ses coins, trois par triangle. `Normals` : une par sommet, ou vide pour des arêtes franches. */
-	class UStaticMesh* MakeAsset(const DsMesh& Mesh, TArray<FVector>& Points, const TArray<FVector>& Normals);
 	/** Prolongement du sol, sans collision ni ombre portée. */
 	class UStaticMeshComponent* AddGround(const TCHAR* Name, const TArray<FVector>& Points, int32 Around, const TArray<FVector>& Normals);
 	void AddCables(const DsMap& Map);

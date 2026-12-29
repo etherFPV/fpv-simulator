@@ -7,6 +7,7 @@
 #include "DroneFall.h"
 #include "DroneMap.h"
 #include "DroneSimConvert.h"
+#include "DroneSimMesh.h"
 #include "DroneSimTexts.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
@@ -19,7 +20,6 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
-#include "StaticMeshAttributes.h"
 
 namespace
 {
@@ -467,69 +467,6 @@ void ADroneGeneratedMap::Build(const FDroneReadMap& Read)
 	UE_LOG(LogDroneSim, Display, TEXT("DRONESIM_CARTE pose_ms=%.1f"), 1000 * (FPlatformTime::Seconds() - Start));
 }
 
-/** Sommet d'un maillage, en cm. */
-static FVector CornerOf(const DsMesh& Mesh, uint32 Vertex)
-{
-	const float* V = Mesh.vertices + 3 * Vertex;
-	return DroneSim::ToUnreal({ V[0], V[1], V[2] });
-}
-
-/** Sens d'un triangle. La réflexion retourne le produit vectoriel ; Unreal enroule dans l'autre sens : l'ordre reste. */
-static FVector FacingOf(const DsMesh& Mesh, uint32 Triangle)
-{
-	const uint32* K = Mesh.triangles + 3 * Triangle;
-	const FVector A = CornerOf(Mesh, K[0]);
-	return ((CornerOf(Mesh, K[2]) - A) ^ (CornerOf(Mesh, K[1]) - A)).GetSafeNormal();
-}
-
-UStaticMesh* ADroneGeneratedMap::MakeAsset(const DsMesh& Mesh, TArray<FVector>& Points, const TArray<FVector>& Normals)
-{
-	FMeshDescription Description;
-	FStaticMeshAttributes Attributes(Description);
-	Attributes.Register();
-	const FPolygonGroupID Group = Description.CreatePolygonGroup();
-	const FName Slot(TEXT("Surface"));
-	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = Slot;
-	for (uint32 t = 0; t < Mesh.triangle_count; ++t)
-	{
-		FVector P[3];
-		for (int32 k = 0; k < 3; ++k)
-		{
-			P[k] = CornerOf(Mesh, Mesh.triangles[3 * t + k]);
-		}
-		Points.Append(P, 3);
-		const FVector Flat = FacingOf(Mesh, t);
-		const DroneSim::FSurfaceAxes Axes(Flat);
-		TArray<FVertexInstanceID, TInlineAllocator<3>> Triangle;
-		for (int32 k = 0; k < 3; ++k)
-		{
-			const FVector& Point = P[k];
-			const FVector Normal = Normals.IsEmpty() ? Flat : Normals[Mesh.triangles[3 * t + k]];
-			const FVector Tangent = (Axes.U - Normal * Axes.U.Dot(Normal)).GetSafeNormal();
-			const FVertexID Vertex = Description.CreateVertex();
-			Attributes.GetVertexPositions()[Vertex] = FVector3f(Point);
-			const FVertexInstanceID Instance = Description.CreateVertexInstance(Vertex);
-			Attributes.GetVertexInstanceNormals()[Instance] = FVector3f(Normal);
-			Attributes.GetVertexInstanceTangents()[Instance] = FVector3f(Tangent);
-			Attributes.GetVertexInstanceBinormalSigns()[Instance] = (Normal ^ Tangent).Dot(Axes.V) < 0 ? -1 : 1;
-			Attributes.GetVertexInstanceUVs()[Instance] = Axes.At(Point);
-			Triangle.Add(Instance);
-		}
-		Description.CreatePolygon(Group, Triangle);
-	}
-	UStaticMesh* Asset = NewObject<UStaticMesh>(this);
-	FStaticMaterial& Material = Asset->GetStaticMaterials().Emplace_GetRef(nullptr, Slot);
-#if WITH_EDITORONLY_DATA
-	Material.ImportedMaterialSlotName = Slot;
-#endif
-	UStaticMesh::FBuildMeshDescriptionsParams Params;
-	Params.bMarkPackageDirty = false;
-	Params.bCommitMeshDescription = false;
-	Params.bFastBuild = true;
-	Asset->BuildFromMeshDescriptions({ &Description }, Params);
-	return Asset;
-}
-
 void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 {
 	// Le relief du terrain est arrondi ; les arêtes des bâtiments restent franches.
@@ -539,7 +476,7 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 		Rounded.SetNumZeroed(Mesh.vertex_count);
 		for (uint32 k = 0; k < 3 * Mesh.triangle_count; ++k)
 		{
-			Rounded[Mesh.triangles[k]] += FacingOf(Mesh, k / 3);
+			Rounded[Mesh.triangles[k]] += DroneSim::FacingOf(Mesh, k / 3);
 		}
 		for (FVector& One : Rounded)
 		{
@@ -547,7 +484,7 @@ void ADroneGeneratedMap::AddShape(const DsMesh& Mesh, uint32 Rank)
 		}
 	}
 	TArray<FVector>& Points = Corners.AddDefaulted_GetRef();
-	UStaticMesh* Asset = MakeAsset(Mesh, Points, Rounded);
+	UStaticMesh* Asset = DroneSim::MakeAsset(*this, Mesh, Points, Rounded);
 	UStaticMesh* Model = FindModel(Mesh.material);
 	if (Model && !Fits(*Model, Mesh.material, FBox(Points)))
 	{
@@ -756,7 +693,7 @@ UStaticMeshComponent* ADroneGeneratedMap::AddGround(const TCHAR* Name, const TAr
 	TArray<FVector> Unused;
 	auto* Ground = NewObject<UStaticMeshComponent>(this, Name);
 	Ground->SetupAttachment(RootComponent);
-	Ground->SetStaticMesh(MakeAsset(Mesh, Unused, Normals));
+	Ground->SetStaticMesh(DroneSim::MakeAsset(*this, Mesh, Unused, Normals));
 	Ground->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 	Ground->SetCastShadow(false);
 	Ground->bAffectDynamicIndirectLighting = false;
@@ -799,12 +736,12 @@ UMaterialInstanceDynamic* ADroneGeneratedMap::AddHorizon()
 		const FTransform Place(DroneSim::ToUnreal(One.rotation_wxyz), DroneSim::ToUnreal(One.position_m), FVector(One.scale));
 		for (uint32 k = 0; k < 3 * Mesh.triangle_count; ++k)
 		{
-			const FVector Up = Place.TransformVectorNoScale(FacingOf(Mesh, k / 3));
+			const FVector Up = Place.TransformVectorNoScale(DroneSim::FacingOf(Mesh, k / 3));
 			if (Up.Z <= 0.1)
 			{
 				continue; // chant ou dessous d'une dalle
 			}
-			const FVector At = Place.TransformPosition(CornerOf(Mesh, Mesh.triangles[k]));
+			const FVector At = Place.TransformPosition(DroneSim::CornerOf(Mesh, Mesh.triangles[k]));
 			const FIntPoint Key(FMath::RoundToInt32(At.X), FMath::RoundToInt32(At.Y));
 			FEdge& Edge = Soil.FindOrAdd(Key);
 			Edge.Height = FMath::Max(Edge.Height, At.Z);
