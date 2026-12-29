@@ -48,14 +48,14 @@ _Static_assert(sizeof(DsCapsule) == 72, "DsCapsule");
 _Static_assert(sizeof(DsGate) == 72, "DsGate");
 _Static_assert(sizeof(DsMap) == 112, "DsMap");
 _Static_assert(sizeof(DsPackageView) == 200, "DsPackageView");
-_Static_assert(sizeof(DsRadioState) == 476, "DsRadioState");
+_Static_assert(sizeof(DsRadioState) == 480, "DsRadioState");
 _Static_assert(sizeof(DsOutlook) == 12, "DsOutlook");
 _Static_assert(sizeof(DsDevice) == 312, "DsDevice");
-_Static_assert(sizeof(DsControlsView) == 2824, "DsControlsView");
+_Static_assert(sizeof(DsControlsView) == 2860, "DsControlsView");
 _Static_assert(sizeof(DsTuning) == 80, "DsTuning");
 _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 280, "DsTunerView");
-_Static_assert(offsetof(DsControlsView, note) == 2564 && offsetof(DsControlsView, detail) == 2568, "note");
+_Static_assert(offsetof(DsControlsView, note) == 2600 && offsetof(DsControlsView, detail) == 2604, "note");
 _Static_assert(sizeof(DsContent) == 88, "DsContent");
 _Static_assert(sizeof(DsWorkshopReport) == 112, "DsWorkshopReport");
 _Static_assert(sizeof(DsWorkshopFinding) == 32, "DsWorkshopFinding");
@@ -2144,7 +2144,7 @@ static void commandes(const char *toml, size_t n) {
 
   VERIFIER(api->open_controls(dossier, "0000:0000:absent", &c, NULL, 0) == DS_OK && c);
   VERIFIER(api->controls_view(c, NULL) == DS_ERROR_ARGUMENT);
-  VERIFIER(api->controls_do(c, DS_CONTROL_DEADZONE + 1, 0) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->controls_do(c, DS_CONTROL_MODE + 1, 0) == DS_ERROR_ARGUMENT);
   VERIFIER(api->controls_do(c, DS_CONTROL_INVERT, 4) == DS_ERROR_ARGUMENT);
   VERIFIER(api->controls_do(c, DS_CONTROL_START, 0) == DS_OK);
   dormir(0.3);

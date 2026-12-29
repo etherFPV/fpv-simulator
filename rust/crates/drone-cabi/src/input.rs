@@ -19,6 +19,8 @@ pub struct Radio {
     pub thread: RadioThread,
     pub name: String,
     pub gamepad: bool,
+    /// Mode de manches d'une manette ; 0 sinon.
+    pub stick_mode: u8,
 }
 
 #[derive(Default)]
@@ -216,10 +218,12 @@ fn find(
             (c, (DS_RADIO_DEFAULT, text))
         }
     };
+    let gamepad = device.is_gamepad();
     let radio = Radio {
+        stick_mode: calibration.stick_mode().filter(|_| gamepad).unwrap_or(0),
         thread: RadioThread::spawn(calibration).map_err(|e| e.to_string())?,
         name: name.clone(),
-        gamepad: device.is_gamepad(),
+        gamepad,
     };
     Ok(Some((radio, message)))
 }

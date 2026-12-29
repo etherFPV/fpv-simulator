@@ -44,6 +44,16 @@ bool FDroneSimLessonSticksTest::RunTest(const FString&)
 	TStaticArray<FVector2D, 2> Places = DroneSim::StickPlaces(Channels);
 	TestTrue(TEXT("gaz en bas, lacet au centre"), Places[0].Equals(FVector2D(0, -1)));
 	TestTrue(TEXT("roulis à droite, tangage vers soi"), Places[1].Equals(FVector2D(1, -0.5)));
+	struct FCase
+	{
+		uint32 Mode;
+		FVector2D Left, Right;
+	};
+	for (const auto& [Mode, Left, Right] : { FCase{ 1, { 0, -0.5 }, { 1, -1 } }, FCase{ 3, { 1, -0.5 }, { 0, -1 } }, FCase{ 4, { 1, -1 }, { 0, -0.5 } }, FCase{ 0, { 0, -1 }, { 1, -0.5 } } })
+	{
+		Places = DroneSim::StickPlaces(Channels, Mode);
+		TestTrue(FString::Printf(TEXT("mode %d : comme dans les mains"), Mode), Places[0].Equals(Left) && Places[1].Equals(Right));
+	}
 	Channels[2] = 2100;
 	Channels[3] = 1000;
 	Places = DroneSim::StickPlaces(Channels);

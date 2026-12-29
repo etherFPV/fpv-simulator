@@ -11,7 +11,7 @@ class DRONESIM_API FDroneSimControls
 public:
 	/** Mêmes valeurs que `DS_DEVICE_*`, `DS_CONTROL_*`. */
 	enum class EState : uint8 { Unreadable, Default, Calibrated };
-	enum class EAction : uint8 { Start, Confirm, Skip, Save, Cancel, Invert, DeadZone };
+	enum class EAction : uint8 { Start, Confirm, Skip, Save, Cancel, Invert, DeadZone, Mode };
 	struct FDevice
 	{
 		FString Key, Name;
@@ -28,6 +28,13 @@ public:
 		bool bInverted[4] = {};
 		bool bHasSticks = false;
 		int32 DeadZone = 0;
+		/** Mode de manches d'une manette, de 1 à 4 ; 0 sinon. */
+		int32 Mode = 0;
+		/** Manette : manche gauche (droite, haut) puis droit, en millièmes. */
+		int32 Hands[4] = {};
+		/** Armement puis Angle : bouton du noyau Linux ou INDEX_NONE, et s'ils sont tenus. */
+		int32 Buttons[2] = { INDEX_NONE, INDEX_NONE };
+		bool bHeld[2] = {};
 		bool bWizard = false, bOptional = false;
 		/** `DS_STEP_*` et `DS_GESTURE_*`. */
 		int32 Step = 0, Gesture = 0;

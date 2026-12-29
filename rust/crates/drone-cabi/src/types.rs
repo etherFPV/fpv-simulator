@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 36;
+pub const DS_API_VERSION: u32 = 37;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -559,6 +559,8 @@ pub const DS_CONTROL_CANCEL: u32 = 4;
 pub const DS_CONTROL_INVERT: u32 = 5;
 /// `value` : zone morte d'une manette, en %. Enregistrée aussitôt.
 pub const DS_CONTROL_DEADZONE: u32 = 6;
+/// `value` : mode de manches d'une manette, de 1 à 4. Enregistré aussitôt.
+pub const DS_CONTROL_MODE: u32 = 7;
 
 pub const DS_STEP_REST: u32 = 0;
 pub const DS_STEP_EXTREMES: u32 = 1;
@@ -628,6 +630,14 @@ pub struct DsControlsView {
     pub sticks: [i32; 4],
     pub inverted: [u32; 4],
     pub deadzone_percent: u32,
+    /// Mode de manches d'une manette, de 1 à 4 ; 0 pour une radio, ou une autre disposition.
+    pub stick_mode: u32,
+    /// Manette : manche gauche (droite, haut) puis manche droit, là où sont les doigts, en millièmes.
+    pub hands: [i32; 4],
+    /// Armement, puis mode Angle : bouton du noyau Linux, ou `UINT32_MAX` (interrupteur, ou rien).
+    pub buttons: [u32; 2],
+    /// Les mêmes, tenus ou levés en ce moment.
+    pub held: [u32; 2],
     pub wizard_active: u32,
     /// `DS_STEP_*`
     pub wizard_step: u32,
@@ -1029,6 +1039,8 @@ pub struct DsRadioState {
     /// zéro au branchement.
     pub pause_presses: u32,
     pub respawn_presses: u32,
+    /// Mode de manches d'une manette, de 1 à 4 ; 0 pour une radio, ou une autre disposition.
+    pub stick_mode: u32,
 }
 
 pub const DS_GATE: u32 = 0;
@@ -1584,5 +1596,5 @@ const _: () = {
     assert!(offset_of!(DsEvent, text) == 88);
     assert!(size_of::<DsStats>() == 104);
     assert!(size_of::<DsDamage>() == 232);
-    assert!(size_of::<DsRadioState>() == 476);
+    assert!(size_of::<DsRadioState>() == 480);
 };

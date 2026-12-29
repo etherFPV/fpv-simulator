@@ -22,6 +22,8 @@ struct FDroneUiScene
 
 	/** Écrans à dessiner. MenuRight et RowY : bord droit du menu et milieu de la ligne choisie. HeadBottom : bas du titre. */
 	static FDroneUiScene Home(const FDroneUiTheme& Theme, double Pixel, int32 Entries, int32 Selected, double MenuRight, double RowY);
+	/** Relief seul, et une route droite de la ligne choisie au panneau de droite. */
+	static FDroneUiScene Beside(const FDroneUiTheme& Theme, double Pixel, double MenuRight, double RowY, double PanelLeft);
 	static FDroneUiScene Flight(const FDroneUiTheme& Theme, double Pixel, const FDroneUiMap& Map, double Wind, EDroneUiRow Selected, double MenuRight, double RowY, double HeadBottom);
 };
 
@@ -37,12 +39,15 @@ struct FDroneUiSceneInput
 	double Wind = 0;
 	double MenuRight = 0, RowY = 0, HeadBottom = 0;
 	bool bDistinct = false;
+	/** Bord gauche d'un panneau à côté du menu ; 0 s'il n'y en a pas. */
+	double PanelLeft = 0;
 
 	bool operator==(const FDroneUiSceneInput&) const = default;
 	FDroneUiScene Build(double Pixel) const
 	{
 		const FDroneUiTheme& Theme = DroneUiStyle::Theme(bNight, bDistinct);
 		return Screen == EDroneUiScreen::PreFlight ? FDroneUiScene::Flight(Theme, Pixel, Map, Wind, (EDroneUiRow)Selected, MenuRight, RowY, HeadBottom)
-												   : FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY);
+			: PanelLeft > 0								  ? FDroneUiScene::Beside(Theme, Pixel, MenuRight, RowY, PanelLeft)
+														  : FDroneUiScene::Home(Theme, Pixel, Rows, Selected, MenuRight, RowY);
 	}
 };

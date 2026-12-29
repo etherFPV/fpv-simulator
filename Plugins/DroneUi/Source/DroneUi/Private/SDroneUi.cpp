@@ -4,6 +4,7 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "DroneUiKeys.h"
+#include "DroneUiPad.h"
 #include "DroneUiScene.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
@@ -21,6 +22,24 @@
 #include "Widgets/Text/STextBlock.h"
 
 using namespace DroneUiStyle;
+
+static const FSlateBrush* White() { return FCoreStyle::Get().GetBrush("GenericWhiteBox"); }
+
+static void Convert(const FDroneUiMesh& Mesh, const FSlateRenderTransform& Transform, TArray<FSlateVertex>& OutVertices, TArray<SlateIndex>& OutIndexes, double Side = Unit)
+{
+	OutVertices.Reset(Mesh.Points.Num());
+	for (const FDroneUiMesh::FPoint& P : Mesh.Points)
+	{
+		OutVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, P.At * Side, FVector2f(0.5f, 0.5f), P.Color));
+	}
+	OutIndexes = TArray<SlateIndex>(Mesh.Indexes);
+}
+
+static void Draw(FSlateWindowElementList& Out, int32 Layer, const TArray<FSlateVertex>& InVertices, const TArray<SlateIndex>& InIndexes)
+{
+	const FSlateResourceHandle Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*White());
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, InVertices, InIndexes, nullptr, 0, 0);
+}
 
 /** Relief, portiques et route. Le décor n'est recalculé que s'il change ; la route glisse vers le nouveau choix. */
 class SDroneUiScene : public SLeafWidget
@@ -101,24 +120,6 @@ private:
 		return Out;
 	}
 
-	static const FSlateBrush* White() { return FCoreStyle::Get().GetBrush("GenericWhiteBox"); }
-
-	static void Convert(const FDroneUiMesh& Mesh, const FSlateRenderTransform& Transform, TArray<FSlateVertex>& OutVertices, TArray<SlateIndex>& OutIndexes)
-	{
-		OutVertices.Reset(Mesh.Points.Num());
-		for (const FDroneUiMesh::FPoint& P : Mesh.Points)
-		{
-			OutVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, P.At * Unit, FVector2f(0.5f, 0.5f), P.Color));
-		}
-		OutIndexes = TArray<SlateIndex>(Mesh.Indexes);
-	}
-
-	static void Draw(FSlateWindowElementList& Out, int32 Layer, const TArray<FSlateVertex>& InVertices, const TArray<SlateIndex>& InIndexes)
-	{
-		const FSlateResourceHandle Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*White());
-		FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, InVertices, InIndexes, nullptr, 0, 0);
-	}
-
 	TOptional<FDroneUiSceneInput> Input;
 	FDroneUiRoute From{ InPlace, FVector2D::ZeroVector };
 	double Since = -1;
@@ -127,6 +128,37 @@ private:
 	mutable TOptional<FSlateRenderTransform> Placed;
 	mutable TArray<FSlateVertex> Vertices;
 	mutable TArray<SlateIndex> Indexes;
+};
+
+/** Petit dessin d'une taille donnée ; `Side` : pixels de l'interface par unité du dessin. */
+class SDroneUiPicture : public SLeafWidget
+{
+public:
+	SLATE_BEGIN_ARGS(SDroneUiPicture) {}
+	SLATE_END_ARGS()
+	void Construct(const FArguments&, const FVector2D& InSize, double InSide, TFunction<void(FDroneUiMesh&)> InDraw)
+	{
+		Size = InSize;
+		Side = InSide;
+		Drawn = MoveTemp(InDraw);
+	}
+	virtual FVector2D ComputeDesiredSize(float) const override { return Size * Side; }
+	virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle&, bool) const override
+	{
+		FDroneUiMesh Mesh;
+		Mesh.Pixel = 1 / (Side * Geometry.GetAccumulatedLayoutTransform().GetScale());
+		Drawn(Mesh);
+		TArray<FSlateVertex> Vertices;
+		TArray<SlateIndex> Indexes;
+		Convert(Mesh, Geometry.GetAccumulatedRenderTransform(), Vertices, Indexes, Side);
+		Draw(Out, Layer, Vertices, Indexes);
+		return Layer;
+	}
+
+private:
+	FVector2D Size;
+	double Side = 1;
+	TFunction<void(FDroneUiMesh&)> Drawn;
 };
 
 static const FSlateBrush* Plain()
@@ -274,6 +306,62 @@ TSharedRef<SWidget> SDroneUi::Row(int32 Index, const FDroneUiModel::FRow& Conten
 	];
 }
 
+TSharedRef<SWidget> SDroneUi::Pilot(double Wide, double Tall) const
+{
+	const FDroneUiTheme& T = Colors();
+	const FDroneUiControls& C = Model->Controls();
+	const int32 Focus = Model->ControlsFocus();
+	static const TCHAR* Names[] = { TEXT("commandes.roulis"), TEXT("commandes.tangage"), TEXT("commandes.gaz"), TEXT("commandes.lacet"), TEXT("commandes.armer"), TEXT("commandes.angle") };
+	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
+	if (C.Mode)
+	{
+		// Le rôle de chaque manche se lit sous lui, puis celui des deux boutons.
+		auto Named = [&](int32 i, TFunction<void(FDroneUiMesh&)> Sign)
+		{
+			const double Side = Settings.TextScale;
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 11, 0)[SNew(SDroneUiPicture, FVector2D(DroneUiPad::Icon, DroneUiPad::Icon), Side, MoveTemp(Sign))]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[Text(Model->Say(Names[i]), BodyText, T.Ink, i == Focus)];
+		};
+		const double Side = FMath::Min(Wide / DroneUiPad::Width, 1.2);
+		Lines->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, PanelPadY)[SNew(SDroneUiPicture, FVector2D(DroneUiPad::Width, DroneUiPad::Height), Side, [&T, C, Focus](FDroneUiMesh& Mesh) { DroneUiPad::Pad(Mesh, T, C, Focus); })];
+		const TSharedRef<SHorizontalBox> Hands = SNew(SHorizontalBox);
+		for (const bool bLeft : { true, false })
+		{
+			// Gaz ou tangage de haut en bas, lacet ou roulis de côté.
+			const int32 Up = C.IsLeft(2) == bLeft ? 2 : 1, Across = C.IsLeft(3) == bLeft ? 3 : 0, Button = !bLeft;
+			const TSharedRef<SVerticalBox> Roles = SNew(SVerticalBox);
+			Roles->AddSlot().AutoHeight().Padding(0, 4)[Named(Up, [&T](FDroneUiMesh& Mesh) { DroneUiPad::Arrows(Mesh, T.Ink, true); })];
+			Roles->AddSlot().AutoHeight().Padding(0, 4)[Named(Across, [&T](FDroneUiMesh& Mesh) { DroneUiPad::Arrows(Mesh, T.Ink, false); })];
+			if (C.Buttons[Button] != INDEX_NONE)
+			{
+				Roles->AddSlot().AutoHeight().Padding(0, PanelGap, 0, 4)[Named(4 + Button, [&T, Face = C.Face(C.Buttons[Button]), bHeld = C.bHeld[Button]](FDroneUiMesh& Mesh) { DroneUiPad::Button(Mesh, T, Face, bHeld); })];
+			}
+			Hands->AddSlot().AutoWidth()[SNew(SBox).WidthOverride(Wide / 2)[Roles]];
+		}
+		Lines->AddSlot().AutoHeight().Padding(0, PanelGap, 0, 0)[Hands];
+	}
+	else
+	{
+		double Label = LabelWidth;
+		for (const TCHAR* Name : Names)
+		{
+			Label = FMath::Max(Label, 1.05 * Measure(Model->Say(Name), BodyText, true));
+		}
+		const FVector2D Size(Wide - Label - PanelGap, 28);
+		for (int32 i = 0; i < 6; ++i)
+		{
+			Lines->AddSlot().AutoHeight().Padding(0, PanelPadY)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, PanelGap, 0)[SNew(SBox).WidthOverride(Label)[Text(Model->Say(Names[i]), BodyText, T.Ink, i == Focus)]]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SDroneUiPicture, Size, 1.0, [&T, Size, Value = C.Level(i), i, Focus](FDroneUiMesh& Mesh) { DroneUiPad::Bar(Mesh, T, Size, Value, i < 2 || i == 3, i == Focus); })]
+			];
+		}
+	}
+	return SNew(SBox).MinDesiredHeight(Tall)[Panel(Lines)];
+}
+
 TSharedRef<SWidget> SDroneUi::Help()
 {
 	const FDroneUiTheme& T = Colors();
@@ -319,9 +407,9 @@ TSharedRef<SWidget> SDroneUi::Help()
 void SDroneUi::Rebuild()
 {
 	// Les réglages du pilote suivent tout de suite ; une option de lancement ne peut qu'en ajouter.
-	const FDroneUiOptions& Pilot = Model->Prefs().Options;
-	Settings.TextScale = FMath::Max(Given.TextScale, Pilot[EDroneUiOption::TextSize] / 100.0);
-	Settings.bReducedMotion = Given.bReducedMotion || Pilot[EDroneUiOption::Motion] == 1;
+	const FDroneUiOptions& Options = Model->Prefs().Options;
+	Settings.TextScale = FMath::Max(Given.TextScale, Options[EDroneUiOption::TextSize] / 100.0);
+	Settings.bReducedMotion = Given.bReducedMotion || Options[EDroneUiOption::Motion] == 1;
 	const FDroneUiTheme& T = Colors();
 	const bool bHome = Model->Screen() != EDroneUiScreen::PreFlight, bPause = Model->Screen() == EDroneUiScreen::Pause;
 	const bool bSameScreen = Shown != MAX_uint32 && ShownScreen == Model->Screen();
@@ -353,8 +441,10 @@ void SDroneUi::Rebuild()
 	const bool bGo = !bHome && Selected == Rows.Num() - 1;
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
+	// Commandes : ce que lit le jeu, dessiné à côté des lignes.
+	const bool bBeside = Model->Screen() == EDroneUiScreen::Controls && Model->Controls().Device();
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
-	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Pilot[EDroneUiOption::Colors] == 1 }, bSameScreen && !Settings.bReducedMotion);
+	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Options[EDroneUiOption::Colors] == 1, bBeside ? MenuRight + PanelGap / Unit : 0 }, bSameScreen && !Settings.bReducedMotion);
 
 	const TSharedRef<SOverlay> Stage = SNew(SOverlay);
 	const TSharedRef<SWidget> Head = SNew(SVerticalBox)
@@ -377,7 +467,12 @@ void SDroneUi::Rebuild()
 	Menu->AddSlot().AutoHeight()[SNew(SBox).HeightOverride(Stroke)[SNew(SImage).Image(Plain()).ColorAndOpacity(FLinearColor(T.Line))]];
 	Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Margin, Top, 0, 0)[Menu];
 
-	if (Model->Screen() == EDroneUiScreen::Home)
+	if (bBeside)
+	{
+		const double Left = Margin + Wide + PanelGap;
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[Pilot(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight)];
+	}
+	else if (Model->Screen() == EDroneUiScreen::Home)
 	{
 		const TSharedRef<SHorizontalBox> Status = SNew(SHorizontalBox);
 		for (const FDroneUiModel::FPair& Pair : Model->Status())

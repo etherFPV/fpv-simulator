@@ -4,10 +4,10 @@ use crate::calibration::{Aux, AxisCal, Calibration, CalibrationError, Switch};
 use crate::device::{AxisInfo, DeviceInfo, STICK_AXES};
 
 // Codes du noyau Linux (input-event-codes.h).
-const ABS_X: u16 = 0;
-const ABS_Y: u16 = 1;
-const ABS_RX: u16 = 3;
-const ABS_RY: u16 = 4;
+pub(crate) const ABS_X: u16 = 0;
+pub(crate) const ABS_Y: u16 = 1;
+pub(crate) const ABS_RX: u16 = 3;
+pub(crate) const ABS_RY: u16 = 4;
 /// Triangle sur une DualSense : un bouton que les menus utilisent peu.
 const BTN_NORTH: u16 = 0x133;
 /// Carré sur une DualSense.

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 36
+#define DS_API_VERSION 37
 
 #define DS_OK 0
 
@@ -868,6 +868,11 @@
  */
 #define DS_CONTROL_DEADZONE 6
 
+/*
+ `value` : mode de manches d'une manette, de 1 à 4. Enregistré aussitôt.
+ */
+#define DS_CONTROL_MODE 7
+
 #define DS_STEP_REST 0
 
 #define DS_STEP_EXTREMES 1
@@ -1491,6 +1496,10 @@ typedef struct DsRadioState {
    */
   uint32_t pause_presses;
   uint32_t respawn_presses;
+  /*
+   Mode de manches d'une manette, de 1 à 4 ; 0 pour une radio, ou une autre disposition.
+   */
+  uint32_t stick_mode;
 } DsRadioState;
 
 typedef struct DsMaterial {
@@ -2034,6 +2043,22 @@ typedef struct DsControlsView {
   int32_t sticks[4];
   uint32_t inverted[4];
   uint32_t deadzone_percent;
+  /*
+   Mode de manches d'une manette, de 1 à 4 ; 0 pour une radio, ou une autre disposition.
+   */
+  uint32_t stick_mode;
+  /*
+   Manette : manche gauche (droite, haut) puis manche droit, là où sont les doigts, en millièmes.
+   */
+  int32_t hands[4];
+  /*
+   Armement, puis mode Angle : bouton du noyau Linux, ou `UINT32_MAX` (interrupteur, ou rien).
+   */
+  uint32_t buttons[2];
+  /*
+   Les mêmes, tenus ou levés en ce moment.
+   */
+  uint32_t held[2];
   uint32_t wizard_active;
   /*
    `DS_STEP_*`

@@ -5,7 +5,7 @@ use crate::session::{Failure, text};
 use crate::types::*;
 use drone_radio::{
     Calibration, CalibrationError, CalibrationWizard, DeviceChoice, DeviceId, DeviceInfo,
-    RadioStatus, RadioThread, WizardError, WizardStep, choose_device, default_calibration,
+    RadioStatus, RadioThread, Switch, WizardError, WizardStep, choose_device, default_calibration,
     list_devices,
 };
 use std::path::{Path, PathBuf};
@@ -137,7 +137,7 @@ impl DsControls {
     }
 
     pub fn act(&self, action: u32, value: u32) -> Result<(), Failure> {
-        if action > DS_CONTROL_DEADZONE || (action == DS_CONTROL_INVERT && value > 3) {
+        if action > DS_CONTROL_MODE || (action == DS_CONTROL_INVERT && value > 3) {
             return Err(Failure::Argument("Action inconnue"));
         }
         self.send(Order::Do { action, value })
@@ -334,6 +334,15 @@ impl Desk {
             (DS_CONTROL_DEADZONE, None) => {
                 return self.change(|c| c.deadzone_percent = value.min(255) as u8);
             }
+            (DS_CONTROL_MODE, None) => {
+                // Une radio a son propre mode : ses axes ne sont pas ceux d'une manette.
+                if self.using.as_ref().is_some_and(|u| u.device.is_gamepad()) {
+                    self.change(|c| {
+                        c.set_stick_mode(u8::try_from(value).unwrap_or(0));
+                    });
+                }
+                return;
+            }
             (DS_CONTROL_CANCEL, Some(_)) => {
                 self.wizard = None;
                 self.settle();
@@ -437,6 +446,10 @@ impl Desk {
             sticks: [0; 4],
             inverted: [0; 4],
             deadzone_percent: 0,
+            stick_mode: 0,
+            hands: [0; 4],
+            buttons: [u32::MAX; 2],
+            held: [0; 2],
             wizard_active: self.wizard.is_some().into(),
             wizard_step: DS_STEP_REST,
             wizard_optional: 0,
@@ -456,7 +469,28 @@ impl Desk {
                 out.used = i as u32;
             }
         }
-        if let Some(Using { calibration: c, .. }) = &self.using {
+        if let Some(Using {
+            calibration: c,
+            device,
+            ..
+        }) = &self.using
+        {
+            if device.is_gamepad() {
+                out.stick_mode = c.stick_mode().unwrap_or(0).into();
+                if status.connected {
+                    out.hands = device
+                        .hands(&status.raw)
+                        .map(|v| (1000.0 * v).round() as i32);
+                }
+            }
+            let angle = c.aux.iter().find(|a| a.number == 2).map(|a| a.source);
+            for (i, switch) in [Some(c.arm), angle].into_iter().enumerate() {
+                let Some(switch) = switch else { continue };
+                if let Switch::Button { button } | Switch::Toggle { button } = switch {
+                    out.buttons[i] = button.into();
+                }
+                out.held[i] = (status.connected && switch.held(&status.raw)).into();
+            }
             out.inverted = [&c.roll, &c.pitch, &c.throttle, &c.yaw].map(|s| s.inverted.into());
             out.deadzone_percent = c.deadzone_percent.into();
         }
@@ -670,6 +704,71 @@ mod tests {
         act(&mut desk, DS_CONTROL_DEADZONE, 200);
         assert_eq!(files(&dir), before);
         assert_eq!(desk.note.code, DS_NOTE_NOT_SAVED);
+    }
+
+    #[test]
+    fn a_gamepad_changes_mode_at_once_and_a_radio_never_does() {
+        let dir = folder("mode");
+        let mut pad = radio("Manette");
+        for a in &mut pad.axes {
+            a.max = 255;
+        }
+        pad.buttons = (0x130..=0x13e).collect();
+        for code in [16, 17] {
+            let (min, max) = (-1, 1);
+            pad.axes.push(AxisInfo { code, min, max });
+        }
+        assert!(pad.is_gamepad());
+        let mut desk = Desk::new(dir.clone(), None);
+        desk.found(vec![pad.clone()]);
+        let mode = |desk: &Desk| desk.view(&RadioStatus::default()).stick_mode;
+        assert_eq!(mode(&desk), 2);
+        act(&mut desk, DS_CONTROL_MODE, 1);
+        assert_eq!(mode(&desk), 1);
+        let saved = Calibration::load(&dir, &pad).unwrap().unwrap();
+        assert_eq!((saved.throttle.axis, saved.pitch.axis), (4, 1));
+        for wrong in [0, 5, 258] {
+            act(&mut desk, DS_CONTROL_MODE, wrong);
+            assert_eq!(mode(&desk), 1, "{wrong}");
+        }
+        // Triangle arme, Carré met en Angle : montrés tant qu'ils sont tenus.
+        let mut status = RadioStatus {
+            connected: true,
+            ..Default::default()
+        };
+        status.raw.set_button(0x134, true);
+        // Manche droit à fond vers le haut : montré là où il est, quoi qu'il commande.
+        for (axis, value) in [(0, 255), (1, 255), (4, 0)] {
+            status.raw.set_axis(axis, value);
+        }
+        let view = desk.view(&status);
+        assert_eq!(view.hands, [1000, -1000, -1000, 1000]);
+        assert_eq!((view.buttons, view.held), ([0x133, 0x134], [0, 1]));
+
+        let dir = folder("mode-radio");
+        let mut desk = Desk::new(dir.clone(), None);
+        desk.found(vec![radio("Radio")]);
+        learned(&mut desk);
+        act(&mut desk, DS_CONTROL_SAVE, 0);
+        // Même rangée comme une manette en mode 2, une radio garde le sien.
+        desk.change(|c| {
+            for (stick, axis) in [
+                (&mut c.roll, 3),
+                (&mut c.pitch, 4),
+                (&mut c.throttle, 1),
+                (&mut c.yaw, 0),
+            ] {
+                stick.axis = axis;
+            }
+            assert_eq!(c.stick_mode(), Some(2));
+        });
+        let before = files(&dir);
+        act(&mut desk, DS_CONTROL_MODE, 1);
+        assert_eq!((mode(&desk), files(&dir)), (0, before));
+        // Interrupteur sur un axe : levé, sans numéro de bouton.
+        status.raw.set_axis(6, 2047);
+        let view = desk.view(&status);
+        assert_eq!((view.buttons, view.held), ([u32::MAX; 2], [1, 0]));
     }
 
     /// Branché mais muet : le joueur le sait, et la note part dès que l'appareil répond.

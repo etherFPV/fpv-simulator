@@ -180,9 +180,36 @@ bool FDroneUiControlsTest::RunTest(const FString&)
 	TestTrue(TEXT("choix annulé"), P.M().Prefs().Device.IsEmpty() && !P.Fake->FakeControls.Device());
 	P.Play({ Accept, Down, Down, Accept });
 	TestTrue(TEXT("manette gardée"), P.M().Prefs().Device == Pad && P.Fake->FakeControls.Device()->Key == Pad);
-	TestEqual(TEXT("zone morte de la manette"), P.M().Rows().Num(), 7);
+	TestEqual(TEXT("zone morte de la manette"), P.M().Rows().Num(), 8);
 
-	P.Play({ Down, Down, Down, Accept });
+	// Mode de manches : gauche gaz et lacet au départ ; le choix s'enregistre aussitôt et ne touche à rien d'autre.
+	P.Play({ Down, Down });
+	TestEqual(TEXT("mode de départ"), P.Value(), FString(TEXT("Mode 2 : gaz à gauche")));
+	const FDroneUiControls Before = P.Fake->FakeControls;
+	P.Play({ Left });
+	FDroneUiControls Expected = Before;
+	Expected.Mode = 1;
+	TestTrue(TEXT("mode 1, seul changé"), P.Fake->FakeControls == Expected && P.Value() == TEXT("Mode 1 : gaz à droite") && !P.M().IsEditing());
+	P.Play({ Accept, Accept, Accept, Accept });
+	TestEqual(TEXT("quatre modes, en boucle"), P.Fake->FakeControls.Mode, 1);
+	P.Play({ Right });
+	TestEqual(TEXT("mode 2"), P.Fake->FakeControls.Mode, 2);
+	// Roulis, tangage, gaz, lacet : à gauche, ou non.
+	const bool Left4[4][4] = { { false, true, false, true }, { false, false, true, true }, { true, true, false, false }, { true, false, true, false } };
+	FDroneUiControls Held = P.Fake->FakeControls;
+	for (Held.Mode = 1; Held.Mode <= 4; ++Held.Mode)
+	{
+		for (int32 i = 0; i < 4; ++i)
+		{
+			TestEqual(FString::Printf(TEXT("mode %d, voie %d"), Held.Mode, i), Held.IsLeft(i), Left4[Held.Mode - 1][i]);
+		}
+	}
+	Held.Devices[Held.Used].Key = TEXT("054c:0ce6:manette");
+	TestTrue(TEXT("Triangle en haut, Carré à gauche"), Held.Face(0x133) == 0 && Held.Face(0x134) == 3);
+	Held.Devices[Held.Used].Key = TEXT("045e:028e:manette");
+	TestTrue(TEXT("type Xbox : X à gauche, Y en haut"), Held.Face(0x133) == 3 && Held.Face(0x134) == 0 && Held.Face(0x13a) == INDEX_NONE);
+
+	P.Play({ Down, Down, Accept });
 	TestTrue(TEXT("tangage inversé, lui seul"), P.Fake->FakeControls.bInverted[1] && !P.Fake->FakeControls.bInverted[0] && P.Value() == TEXT("Inversé") && !P.M().IsEditing());
 	P.Play({ Accept });
 	TestFalse(TEXT("remis"), P.Fake->FakeControls.bInverted[1]);
@@ -204,8 +231,26 @@ bool FDroneUiControlsTest::RunTest(const FString&)
 	TestEqual(TEXT("rien ne bouge, rien ne se redessine"), P.M().Revision(), Revision);
 	P.Fake->FakeControls.Sticks[2] = 45;
 	P.M().Tick(6.1);
-	TestTrue(TEXT("gaz montrés"), P.M().Revision() != Revision && P.M().Rows()[4].Count.Contains(TEXT("+45")));
+	TestTrue(TEXT("gaz montrés"), P.M().Revision() != Revision && P.M().Rows()[5].Count.Contains(TEXT("+45")));
 
+	FDroneUiControls Bars = P.Fake->FakeControls;
+	Bars.bHeld[0] = true;
+	TestTrue(TEXT("barres : gaz de 0 à 100, armé, pas en Angle"), Bars.Level(2) == -10 && Bars.Level(4) == 100 && Bars.Level(5) == -100);
+	Bars.Sticks[2] = 0;
+	TestEqual(TEXT("gaz en bas : barre vide"), Bars.Level(2), -100);
+
+	const FDroneUiPilotDevice Gone = P.Fake->FakeControls.Devices[1];
+	TestEqual(TEXT("zone morte : les deux manches"), P.M().ControlsFocus(), FDroneUiControls::Both);
+	P.Play({ Up, Up });
+	TestEqual(TEXT("sur les gaz"), P.M().ControlsFocus(), 2);
+	P.Fake->FakeControls.Devices.RemoveAt(1);
+	P.Fake->ChooseDevice(Pad);
+	P.M().Tick(6.5);
+	TestEqual(TEXT("débranchée : toujours sur les gaz"), P.M().ControlsFocus(), 2);
+	P.Fake->FakeControls.Devices.Add(Gone);
+	P.Fake->ChooseDevice(Pad);
+	P.M().Tick(6.6);
+	TestEqual(TEXT("rebranchée : toujours sur les gaz"), P.M().ControlsFocus(), 2);
 	P.Fake->FakeControls.Devices.RemoveAt(1);
 	P.Fake->ChooseDevice(Pad);
 	P.M().Tick(7);

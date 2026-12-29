@@ -3,8 +3,9 @@
 //! Un fichier TOML par appareil, dans un dossier choisi par l'appelant.
 //! Un fichier douteux est refusé avec une explication, jamais réparé en silence.
 
+use crate::defaults::{ABS_RX, ABS_RY, ABS_X, ABS_Y};
 use crate::device::{BTN_START, DeviceId, DeviceInfo};
-use crate::raw::{AXIS_COUNT, BUTTON_COUNT};
+use crate::raw::{AXIS_COUNT, BUTTON_COUNT, RawState};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::io::{self, Read, Write};
@@ -216,9 +217,41 @@ impl Calibration {
         }
     }
 
+    /// Mode de manches d'une manette, de 1 à 4 ; `None` pour une autre disposition. Sur une radio,
+    /// les numéros d'axes ne disent rien des manches.
+    pub fn stick_mode(&self) -> Option<u8> {
+        let axes = [&self.roll, &self.pitch, &self.throttle, &self.yaw].map(|s| s.axis);
+        (1..=4).find(|m| mode_axes(*m) == Some(axes))
+    }
+
+    /// Change de mode : les axes se déplacent, le sens reste à sa voie. Faux si ce mode n'existe
+    /// pas ou si les manches ne sont pas ceux d'une manette : rien ne change alors.
+    pub fn set_stick_mode(&mut self, mode: u8) -> bool {
+        let (Some(axes), Some(_)) = (mode_axes(mode), self.stick_mode()) else {
+            return false;
+        };
+        let old = self.sticks().map(|(_, s)| s);
+        let sticks = [
+            &mut self.roll,
+            &mut self.pitch,
+            &mut self.throttle,
+            &mut self.yaw,
+        ];
+        for (stick, axis) in sticks.into_iter().zip(axes) {
+            if let Some(from) = old.iter().find(|s| s.axis == axis) {
+                *stick = AxisCal {
+                    inverted: stick.inverted,
+                    ..*from
+                };
+            }
+        }
+        true
+    }
+
     /// Ce que l'étalonnage a appris, sans les réglages faits ensuite à la main.
     fn learned(&self) -> Self {
         let mut learned = self.clone();
+        learned.set_stick_mode(2);
         learned.deadzone_percent = 0;
         let sticks = [
             &mut learned.roll,
@@ -350,6 +383,17 @@ impl Calibration {
     }
 }
 
+/// Axes de roulis, tangage, gaz et lacet d'une manette dans ce mode.
+fn mode_axes(mode: u8) -> Option<[u16; 4]> {
+    Some(match mode {
+        1 => [ABS_RX, ABS_Y, ABS_RY, ABS_X],
+        2 => [ABS_RX, ABS_RY, ABS_Y, ABS_X],
+        3 => [ABS_X, ABS_Y, ABS_RY, ABS_RX],
+        4 => [ABS_X, ABS_RY, ABS_Y, ABS_RX],
+        _ => return None,
+    })
+}
+
 impl AxisCal {
     fn validate(&self, name: &str) -> Result<(), CalibrationError> {
         if usize::from(self.axis) >= AXIS_COUNT {
@@ -391,6 +435,17 @@ impl Switch {
         match self {
             Self::Axis { axis, .. } => (false, axis),
             Self::Button { button } | Self::Toggle { button } => (true, button),
+        }
+    }
+
+    /// Bouton tenu, ou interrupteur plus près de `on` que de `off`.
+    pub fn held(self, raw: &RawState) -> bool {
+        match self {
+            Self::Axis { axis, off, on } => {
+                let far = |end: i32| (i64::from(raw.axis(axis)) - i64::from(end)).abs();
+                far(on) < far(off)
+            }
+            Self::Button { button } | Self::Toggle { button } => raw.button(button),
         }
     }
 
