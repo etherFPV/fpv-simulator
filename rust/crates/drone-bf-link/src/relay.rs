@@ -1,16 +1,18 @@
 //! Le port de Configurator d'un Betaflight isolé, rendu à cet ordinateur seulement.
 //!
 //! Un thread à part, à priorité normale : la boucle de vol ne l'attend jamais. Un client à la fois,
-//! comme Betaflight. Rien d'autre que 5761 ne passe.
+//! comme Betaflight. Rien d'autre que 5761 ne passe. Le logiciel de bureau y parle MSP, le site
+//! officiel y parle MSP dans un WebSocket.
 use crate::msp::CONFIGURATOR_PORT;
 use crate::space::{Network, alone, listening};
+use crate::web::{Frames, frame, goodbye, welcome};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::fd::{AsRawFd, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::thread::{JoinHandle, sleep};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Attente la plus longue avant de voir une demande d'arrêt.
 const TICK: Duration = Duration::from_millis(50);
@@ -27,6 +29,10 @@ const FORGET: Duration = Duration::from_millis(100);
 /// `encode_message_v1` dans `src/js/msp`, lus en 10.10.0, 2025.12.2 et 2026.12.2. `#` et l'octet 2 ne
 /// viennent qu'ensuite ; seule la copie d'avant un flash commence par `#`, sans objet ici.
 const OPENINGS: [&[u8; 3]; 2] = [b"$M<", b"$X<"];
+/// Début du site officiel ; `web` vérifie ensuite que c'est bien lui.
+const WEB_OPENING: &[u8; 3] = b"GET";
+/// Un navigateur envoie sa demande et le premier MSP aussitôt.
+const WEB_PATIENCE: Duration = Duration::from_secs(2);
 
 struct Control {
     stop: AtomicBool,
@@ -99,15 +105,16 @@ fn serve(listener: &TcpListener, network: &Network, control: &Control) {
             continue;
         };
         // Rien n'atteint Betaflight avant ; il a pu redémarrer pendant l'attente.
-        if !speaks_msp(listener, &client, control)
-            || !listening(control.ready.load(Relaxed), CONFIGURATOR_PORT)
-        {
+        let Some(mut speech) = opening(listener, &client, control) else {
+            continue;
+        };
+        if !listening(control.ready.load(Relaxed), CONFIGURATOR_PORT) {
             continue;
         }
         if let Ok(inside) = network.connect(CONFIGURATOR_PORT, STUCK) {
             // Coupé d'un côté, coupé de l'autre : Configurator voit Betaflight redémarrer.
             control.taken.store(true, Relaxed);
-            let _ = carry(listener, &client, &inside, control);
+            let _ = carry(listener, &client, &inside, control, &mut speech);
             control.taken.store(false, Relaxed);
         }
         drop(client);
@@ -123,8 +130,90 @@ fn has_left(client: &TcpStream) -> bool {
     wait([(client.as_raw_fd(), libc::POLLRDHUP)], Duration::ZERO)[0]
 }
 
-/// Attend le début du client, laissé dans sa prise pour `carry`. Il peut venir en plusieurs paquets.
-fn speaks_msp(listener: &TcpListener, client: &TcpStream, control: &Control) -> bool {
+/// Comment parle le client.
+enum Speech {
+    /// MSP nu, comme le logiciel de bureau.
+    Plain,
+    /// Site officiel : messages en cours, et premiers octets déjà reçus pour Betaflight.
+    Web(Frames, Vec<u8>),
+}
+
+/// Attend le début du client. `None` : à couper.
+fn opening(listener: &TcpListener, client: &TcpStream, control: &Control) -> Option<Speech> {
+    let known = |seen: &[u8]| {
+        let msp = OPENINGS.iter().any(|o| o.starts_with(seen));
+        msp || WEB_OPENING.starts_with(seen)
+    };
+    let start = first_bytes(listener, client, control, known)?;
+    if &start == WEB_OPENING {
+        greet(listener, client, control).ok().flatten()
+    } else {
+        Some(Speech::Plain)
+    }
+}
+
+/// Accueille le site officiel, et attend son premier MSP. Aucune autre page n'a de réponse.
+fn greet(
+    listener: &TcpListener,
+    mut client: &TcpStream,
+    control: &Control,
+) -> io::Result<Option<Speech>> {
+    client.set_nodelay(true)?;
+    client.set_write_timeout(Some(STUCK))?;
+    let end = Instant::now() + WEB_PATIENCE;
+    let (mut request, mut frames, mut first) = (vec![], None::<Frames>, vec![]);
+    let mut bytes = [0; 4096];
+    while !control.stop.load(Relaxed) && Instant::now() < end {
+        let all = [
+            (client.as_raw_fd(), libc::POLLIN),
+            (listener.as_raw_fd(), libc::POLLIN),
+        ];
+        let [asked, other] = wait(all, TICK);
+        if other {
+            drop(accept(listener));
+        }
+        if !asked {
+            continue;
+        }
+        let n = client.read(&mut bytes)?;
+        if n == 0 {
+            return Ok(None);
+        }
+        let mut back = vec![];
+        let goes_on = if let Some(frames) = &mut frames {
+            frames.take(&bytes[..n], &mut first, &mut back)
+        } else {
+            request.extend(&bytes[..n]);
+            match welcome(&request) {
+                Err(()) => return Ok(None),
+                Ok(None) => true,
+                Ok(Some((answer, used))) => {
+                    back = answer;
+                    let next = frames.insert(Frames::default());
+                    next.take(&request[used..], &mut first, &mut back)
+                }
+            }
+        };
+        client.write_all(&back)?;
+        let seen = &first[..first.len().min(3)];
+        if !goes_on || !OPENINGS.iter().any(|o| o.starts_with(seen)) {
+            return Ok(None);
+        }
+        if seen.len() == 3 {
+            return Ok(frames.map(|f| Speech::Web(f, first)));
+        }
+    }
+    Ok(None)
+}
+
+/// Trois premiers octets du client, laissés dans sa prise. Ils peuvent venir en plusieurs paquets.
+/// `None` dès qu'ils ne sont plus un début connu.
+fn first_bytes(
+    listener: &TcpListener,
+    client: &TcpStream,
+    control: &Control,
+    known: impl Fn(&[u8]) -> bool,
+) -> Option<[u8; 3]> {
     let mut start = [0; 3];
     while !control.stop.load(Relaxed) {
         let all = [
@@ -140,31 +229,35 @@ fn speaks_msp(listener: &TcpListener, client: &TcpStream, control: &Control) -> 
         }
         let n = client.peek(&mut start).unwrap_or(0);
         let seen = &start[..n];
-        if seen.is_empty() || !OPENINGS.iter().any(|o| o.starts_with(seen)) {
-            return false;
+        if seen.is_empty() || !known(seen) {
+            return None;
         }
         if seen.len() == start.len() {
-            return true;
+            return Some(start);
         }
         if has_left(client) {
-            return false;
+            return None;
         }
         // La suite ne réveille pas : le début est déjà là.
         sleep(Duration::from_millis(5));
     }
-    false
+    None
 }
 
 /// Passe les octets dans les deux sens, jusqu'à la fin d'un des côtés.
 fn carry(
     listener: &TcpListener,
-    client: &TcpStream,
-    inside: &TcpStream,
+    mut client: &TcpStream,
+    mut inside: &TcpStream,
     control: &Control,
+    speech: &mut Speech,
 ) -> io::Result<()> {
     for side in [client, inside] {
         side.set_nodelay(true)?;
         side.set_write_timeout(Some(STUCK))?;
+    }
+    if let Speech::Web(_, first) = speech {
+        inside.write_all(first)?;
     }
     let mut bytes = [0; 4096];
     while !control.stop.load(Relaxed) {
@@ -174,15 +267,33 @@ fn carry(
             (listener.as_raw_fd(), libc::POLLIN),
         ];
         let [asked, answered, other] = wait(all, TICK);
-        for (_, mut from, mut to) in [(asked, client, inside), (answered, inside, client)]
-            .into_iter()
-            .filter(|(is_ready, ..)| *is_ready)
-        {
-            let n = from.read(&mut bytes)?;
+        if asked {
+            let n = client.read(&mut bytes)?;
             if n == 0 {
                 return Ok(());
             }
-            to.write_all(&bytes[..n])?;
+            if let Speech::Web(frames, _) = speech {
+                let (mut to_inside, mut back) = (vec![], vec![]);
+                let goes_on = frames.take(&bytes[..n], &mut to_inside, &mut back);
+                inside.write_all(&to_inside)?;
+                client.write_all(&back)?;
+                if !goes_on {
+                    return Ok(());
+                }
+            } else {
+                inside.write_all(&bytes[..n])?;
+            }
+        }
+        if answered {
+            let n = inside.read(&mut bytes).unwrap_or(0);
+            match speech {
+                Speech::Web(..) if n == 0 => client.write_all(&goodbye())?,
+                Speech::Web(..) => client.write_all(&frame(&bytes[..n]))?,
+                Speech::Plain => client.write_all(&bytes[..n])?,
+            }
+            if n == 0 {
+                return Ok(());
+            }
         }
         if other {
             // Refusé tout de suite, comme par Betaflight.

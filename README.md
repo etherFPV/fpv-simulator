@@ -59,7 +59,7 @@ Sans les décors, les cartes se volent aussi, avec un aspect plus simple.
 
 **Sans passer par les menus** : `scripts/unreal.sh voler -DroneCarte=bando`, ou `-DroneModele=whoop-65-1s`. `scripts/unreal.sh essai` fait un vol automatique.
 
-**Régler Betaflight.** Dans « Ton drone », Betaflight ouvre l'établi : drone posé, USB branché, batterie débranchée. Le vrai [logiciel Betaflight](https://github.com/betaflight/betaflight-app/releases), à installer à part, s'y connecte à `tcp://127.0.0.1:5761` ; une sauvegarde y garde les réglages pour les vols de ce drone. S'il n'est pas trouvé, donner son chemin dans `DRONE_BETAFLIGHT_APP`. Les rates et le mode Angle se règlent aussi dans le jeu. Ce projet n'est ni réalisé ni approuvé par Betaflight.
+**Régler Betaflight.** Dans « Ton drone », Betaflight ouvre l'établi : drone posé, USB branché, batterie débranchée. Le [site officiel](https://app.betaflight.com) s'y connecte tout seul dans le navigateur, sans rien installer (essayé avec Chrome sous Linux). Ou bien le vrai [logiciel Betaflight](https://github.com/betaflight/betaflight-app/releases), à installer à part, s'y connecte à `tcp://127.0.0.1:5761` ; une sauvegarde y garde les réglages pour les vols de ce drone. S'il n'est pas trouvé, donner son chemin dans `DRONE_BETAFLIGHT_APP`. Les rates et le mode Angle se règlent aussi dans le jeu. Ce projet n'est ni réalisé ni approuvé par Betaflight.
 
 **Jeu sans l'éditeur** : `scripts/empaqueter.sh` le prépare dans `travail/paquet/sortie/`. Il demande les décors et 30 Go libres.
 

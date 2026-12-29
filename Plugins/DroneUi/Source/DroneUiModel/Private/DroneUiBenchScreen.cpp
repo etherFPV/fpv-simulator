@@ -4,6 +4,8 @@
 
 /** Où prendre le logiciel officiel : le jeu ne le télécharge jamais. */
 static const TCHAR* const OfficialAddress = TEXT("https://github.com/betaflight/betaflight-app/releases");
+/** Le site officiel, qui se connecte seul à l'adresse donnée. Le relais du jeu n'accepte que ce site : `drone-bf-link/src/web.rs`. */
+static const TCHAR* const OfficialSite = TEXT("https://app.betaflight.com/?connect=ws://127.0.0.1:5761");
 
 FString FDroneUiModel::BenchValue(int32 Row) const
 {
@@ -11,6 +13,7 @@ FString FDroneUiModel::BenchValue(int32 Row) const
 	{
 	case EDroneUiBenchRow::App:
 		return Texts.Get(Plugged.bInstalled ? TEXT("reglages.ouvrir") : TEXT("etabli.installer"));
+	case EDroneUiBenchRow::Web:
 	case EDroneUiBenchRow::Quick:
 		return Texts.Get(TEXT("reglages.ouvrir"));
 	case EDroneUiBenchRow::Usb:
@@ -57,6 +60,16 @@ void FDroneUiModel::BenchAccept()
 		}
 		OpenMore(EDroneUiScreen::Betaflight);
 	}
+	else if (Row == EDroneUiBenchRow::Web)
+	{
+		const bool bOpened = !bConnected && Backend->OpenSite(OfficialSite);
+		if (!bConnected && !bOpened)
+		{
+			Backend->Copy(OfficialSite);
+		}
+		bOnSite |= bOpened;
+		Notify({ bConnected ? TEXT("etabli.deja") : bOpened ? TEXT("etabli.site") : TEXT("etabli.site.refuse"), {} });
+	}
 	else if (Row == EDroneUiBenchRow::App)
 	{
 		if (!Plugged.bInstalled && !bConnected)
@@ -67,6 +80,7 @@ void FDroneUiModel::BenchAccept()
 		{
 			Backend->Copy(OfficialAddress);
 		}
+		bOnSite &= bConnected || !Plugged.bInstalled;
 		Notify({ bConnected ? TEXT("etabli.deja") : !Plugged.bInstalled ? TEXT("etabli.copie") : Backend->OpenApp() ? TEXT("etabli.ouvert") : TEXT("etabli.refuse"), {} });
 	}
 }
@@ -96,7 +110,7 @@ void FDroneUiModel::KeepBench(bool bKeep)
 	}
 	bBench = bKeep;
 	Plugged = {};
-	bLeaveDraft = false;
+	bLeaveDraft = bOnSite = false;
 	const FDroneUiWorld* World = OtherWorld();
 	Backend->KeepBench(bKeep, World ? World->Drone : Pilot.Choice.Drone, Pilot.Choice.World, Pilot.Device);
 }
@@ -124,7 +138,11 @@ void FDroneUiModel::SyncBench()
 	}
 	else if (Now.News > Before.News)
 	{
-		Notify({ Now.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise") : Now.Last == EDroneUiSaved::Kept ? TEXT("etabli.gardee") : TEXT("etabli.identique"), {} });
+		// Après un redémarrage, le bouton du site cherche un appareil USB : seule l'adresse du jeu le reconnecte.
+		const TCHAR* const Key = Now.Last == EDroneUiSaved::Restored ? TEXT("etabli.reprise")
+			: Now.Last == EDroneUiSaved::Kept						 ? (bOnSite ? TEXT("etabli.gardee.site") : TEXT("etabli.gardee"))
+																	 : (bOnSite ? TEXT("etabli.identique.site") : TEXT("etabli.identique"));
+		Notify({ Key, {} });
 	}
 	else if (Now.bSwitch && !Before.bSwitch)
 	{
