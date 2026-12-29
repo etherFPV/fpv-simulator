@@ -379,7 +379,7 @@ case "$2" in
     tour -DroneVitesse=3
     temps="$(grep -aoE 'DRONESIM_TOUR .*' "$D/journal.txt" | sed -E 's/.*affiche=([^ ]+).*/\1/')"
     tour -DroneVitesse=2.5
-    sed '/DRONESIM_TOUR numero=1/,$d' "$D/journal.txt" | grep -aqF "DRONESIM_RECORD affiche=$temps" || rate "record de $temps perdu"
+    grep -aqF "DRONESIM_RECORD affiche=$temps" <(sed '/DRONESIM_TOUR numero=1/,$d' "$D/journal.txt") || rate "record de $temps perdu"
     echo "Record de $temps gardé après une relance"
     ;;
   piece) voler piece 'DRONESIM_PARCOURS portiques=2 traversees=4 chocs=0' -DroneDemo -DroneModele=whoop-65-1s -DroneCarte=etherfpv.base/piece ;;
