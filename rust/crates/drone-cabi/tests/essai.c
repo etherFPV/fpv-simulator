@@ -58,11 +58,14 @@ _Static_assert(sizeof(DsTuningVersion) == 16, "DsTuningVersion");
 _Static_assert(sizeof(DsTunerView) == 280, "DsTunerView");
 _Static_assert(offsetof(DsControlsView, note) == 2600 && offsetof(DsControlsView, detail) == 2604, "note");
 _Static_assert(sizeof(DsContent) == 88, "DsContent");
-_Static_assert(sizeof(DsWorkshopReport) == 112, "DsWorkshopReport");
+_Static_assert(sizeof(DsWorkshopReport) == 136, "DsWorkshopReport");
 _Static_assert(sizeof(DsWorkshopFinding) == 32, "DsWorkshopFinding");
-_Static_assert(sizeof(DsWorkshopDrone) == 232, "DsWorkshopDrone");
+_Static_assert(sizeof(DsWorkshopDrone) == 272, "DsWorkshopDrone");
 _Static_assert(sizeof(DsWorkshopPart) == 120, "DsWorkshopPart");
-_Static_assert(sizeof(DsWorkshopView) == 816, "DsWorkshopView");
+_Static_assert(sizeof(DsWorkshopView) == 1120, "DsWorkshopView");
+_Static_assert(sizeof(DsWorkshopShape) == 40, "DsWorkshopShape");
+_Static_assert(sizeof(DsWorkshopPiece) == 96, "DsWorkshopPiece");
+_Static_assert(sizeof(DsWorkshopModel) == 40, "DsWorkshopModel");
 _Static_assert(sizeof(DsCatalogView) == 16, "DsCatalogView");
 _Static_assert(sizeof(DsExtension) == 136, "DsExtension");
 _Static_assert(sizeof(DsExtensionsView) == 16, "DsExtensionsView");
@@ -2343,7 +2346,7 @@ static void copie_reglee(const char *base, const char *dossier) {
   snprintf(data, sizeof data, "%s/joueur", joueur);
   VERIFIER(api->open_workshop(data, "/absent", "/absent", dossier, &w, NULL, 0) == DS_OK);
   finir(w);
-  VERIFIER(api->workshop_try(w, 0, &meme) == DS_OK && !finir(w).problem);
+  VERIFIER(api->workshop_try(w, 0, &meme, NULL) == DS_OK && !finir(w).problem);
   /* Fermé aussitôt : la copie est faite quand même. */
   VERIFIER(api->workshop_do(w, DS_WORKSHOP_KEEP) == DS_OK && api->close_workshop(w) == DS_OK);
   snprintf(ordre, sizeof ordre, "cmp '%s/eeprom.bin' '%s/eeprom.bin'", dossier, neuf);
@@ -2359,7 +2362,7 @@ static void copie_reglee(const char *base, const char *dossier) {
   VERIFIER(!finir(w).problem);
   DsWorkshopView v = {0};
   for (; autre[2] < 4; autre[2]++) {
-    VERIFIER(api->workshop_try(w, 1, &autre) == DS_OK);
+    VERIFIER(api->workshop_try(w, 1, &autre, NULL) == DS_OK);
     v = finir(w);
     if (v.has_after && v.after.mass_kg != v.before.mass_kg) break;
   }
@@ -2463,7 +2466,7 @@ static DsWorkshopView essayer(DsWorkshop *w, uint32_t drone, uint32_t genre, con
   DsWorkshopPart x;
   for (p[genre] = 0; api->workshop_part(w, genre, p[genre], &x) == DS_OK; p[genre]++)
     if (!strcmp((char *)x.id, piece)) break;
-  VERIFIER(!strcmp((char *)x.id, piece) && api->workshop_try(w, drone, &p) == DS_OK);
+  VERIFIER(!strcmp((char *)x.id, piece) && api->workshop_try(w, drone, &p, NULL) == DS_OK);
   return finir(w);
 }
 
@@ -2517,8 +2520,23 @@ static void atelier(const char *base) {
   VERIFIER(!strcmp((char *)x.id, "battery/generic") && x.values[0] == 6 && proche(x.values[1], 1.3));
   VERIFIER(api->workshop_drone(w, 1, &d) == DS_ERROR_ARGUMENT && api->workshop_part(w, 3, 0, &x) == DS_ERROR_ARGUMENT);
   const uint32_t faux[3] = {0, 3, 0};
-  VERIFIER(api->workshop_try(w, 0, &faux) == DS_ERROR_ARGUMENT && api->workshop_try(w, 0, NULL) == DS_ERROR_ARGUMENT);
+  VERIFIER(api->workshop_try(w, 0, &faux, NULL) == DS_ERROR_ARGUMENT && api->workshop_try(w, 0, NULL, NULL) == DS_ERROR_ARGUMENT);
   VERIFIER(api->workshop_do(w, DS_WORKSHOP_STOP + 1) == DS_ERROR_ARGUMENT && api->workshop_do(w, DS_WORKSHOP_STOP) == DS_OK);
+
+  /* Forme : bras plus courts, dessinés, puis oubliés. */
+  const uint32_t rien[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
+  DsWorkshopShape f = v.shape;
+  DsWorkshopModel dessin, garde;
+  VERIFIER(f.layout == DS_LAYOUT_X && proche(f.front_m, 0.1103));
+  f.front_m = v.shape_low.front_m / 2;
+  VERIFIER(api->workshop_try(w, 0, &rien, &f) == DS_ERROR_ARGUMENT);
+  f.front_m = 0.100;
+  VERIFIER(api->workshop_try(w, 0, &rien, &f) == DS_OK);
+  v = finir(w);
+  VERIFIER(!v.problem && proche(v.shape.front_m, 0.100) && v.after.agility[0] > 0);
+  VERIFIER(api->workshop_model(w, 0, &dessin) == DS_OK && api->workshop_model(w, 1, &garde) == DS_OK);
+  VERIFIER(dessin.count > 15 && garde.count == dessin.count && dessin.pieces[0].mesh.name && dessin.cg_m[2] > 0);
+  VERIFIER(api->workshop_model(w, 0, NULL) == DS_ERROR_ARGUMENT);
 
   v = essayer(w, 0, DS_WORKSHOP_BATTERY, "battery/generic-2200");
   VERIFIER(v.after.mass_kg > v.before.mass_kg + 0.1 && v.after.endurance_s[0][0] > v.before.endurance_s[0][0]);
@@ -2593,7 +2611,7 @@ static void atelier_vole(const char *base, char **a) {
   VERIFIER(api->open_workshop(data, headless ? headless : "/absent", a[0], "/absent", &w, NULL, 0) == DS_OK);
   finir(w);
   const uint32_t meme[3] = {DS_WORKSHOP_SAME, DS_WORKSHOP_SAME, DS_WORKSHOP_SAME};
-  VERIFIER(api->workshop_try(w, 1, &meme) == DS_OK && finir(w).kept);
+  VERIFIER(api->workshop_try(w, 1, &meme, NULL) == DS_OK && finir(w).kept);
   if (headless) {
     const double debut = maintenant();
     v = demander(w, DS_WORKSHOP_VALIDATE);

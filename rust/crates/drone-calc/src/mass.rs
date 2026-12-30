@@ -1,5 +1,5 @@
-use crate::CalcError;
 use crate::solid::{Matrix, Piece, balance};
+use crate::{CalcError, arms, mounted_mass};
 use drone_params::BoxShape;
 use drone_spec::{Assembly, Kind, Misc, MiscPart, Part, PartId, Quantity, Src};
 use std::collections::BTreeMap;
@@ -41,7 +41,7 @@ pub fn part_mass(p: &Part) -> Result<Quantity, CalcError> {
 fn by_part(a: &Assembly) -> Result<BTreeMap<&PartId, Quantity>, CalcError> {
     let mut same: BTreeMap<&PartId, Quantity> = BTreeMap::new();
     for (_, part) in a.placed() {
-        let m = part_mass(part)?;
+        let m = mounted_mass(a, part)?;
         same.entry(&part.id).and_modify(|q| q.v += m.v).or_insert(m);
     }
     Ok(same)
@@ -112,7 +112,7 @@ fn total(a: &Assembly) -> Result<(Quantity, Option<Quantity>), CalcError> {
     Ok((total, Some(line)))
 }
 
-/// Masse, centre de gravité et inertie. « Câbles et divers » est réparti sur le châssis.
+/// Masse, centre de gravité et inertie. « Câbles et divers » est réparti sur le corps du châssis.
 pub fn mass(a: &Assembly) -> Result<MassProps, CalcError> {
     let (total, misc) = total(a)?;
     let mut pieces = vec![];
@@ -121,13 +121,9 @@ pub fn mass(a: &Assembly) -> Result<MassProps, CalcError> {
             Kind::Frame => misc.map_or(0.0, |m| m.v),
             _ => 0.0,
         };
-        pieces.push(Piece {
-            mass_kg: part_mass(part)?.v + extra,
-            shape: part.shape,
-            pos_m: placed.pos_m,
-            rot_deg: placed.rot_deg,
-        });
+        pieces.push(Piece::new(placed, part, part_mass(part)?.v + extra));
     }
+    pieces.extend(arms(a)?.iter().flat_map(|arm| [arm.bar, arm.plate]));
     let (cg_m, inertia_kg_m2) = balance(&pieces);
     Ok(MassProps {
         mass: total,
@@ -140,16 +136,12 @@ pub fn mass(a: &Assembly) -> Result<MassProps, CalcError> {
 }
 
 /// Boîtes de collision, vues du centre de gravité : une par pièce qui dépasse des autres.
-/// Les hélices n'en ont pas : le noyau leur donne un cylindre.
+/// Les hélices n'en ont pas : le noyau leur donne un cylindre. Les bras non plus : droite, la boîte
+/// d'un bras tourné serait cinq fois trop large, et ce cylindre les couvre presque entiers.
 pub fn boxes(a: &Assembly, cg_m: [f64; 3]) -> Vec<BoxShape> {
     let mut all: Vec<BoxShape> = vec![];
     for (placed, part) in a.placed().filter(|(_, p)| p.kind != Kind::Prop) {
-        let piece = Piece {
-            mass_kg: 0.0,
-            shape: part.shape,
-            pos_m: placed.pos_m,
-            rot_deg: placed.rot_deg,
-        };
+        let piece = Piece::new(placed, part, 0.0);
         let new = BoxShape {
             pos_m: std::array::from_fn(|k| placed.pos_m[k] - cg_m[k]),
             half_m: piece.half_extent(),

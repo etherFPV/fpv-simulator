@@ -1,5 +1,5 @@
 //! Volumes pleins et homogènes.
-use drone_spec::Shape;
+use drone_spec::{Part, Placed, Shape};
 
 pub type Matrix = [[f64; 3]; 3];
 
@@ -14,6 +14,15 @@ pub struct Piece {
 }
 
 impl Piece {
+    pub(crate) fn new(placed: &Placed, part: &Part, mass_kg: f64) -> Self {
+        Self {
+            mass_kg,
+            shape: part.shape,
+            pos_m: placed.pos_m,
+            rot_deg: placed.rot_deg,
+        }
+    }
+
     /// Colonnes : axes de la pièce vus du drone.
     pub(crate) fn rotation(&self) -> Matrix {
         let [(sx, cx), (sy, cy), (sz, cz)] = self.rot_deg.map(|d| d.to_radians().sin_cos());

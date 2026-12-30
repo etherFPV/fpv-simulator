@@ -84,6 +84,7 @@ public:
 	virtual FDroneUiWorkshop Workshop() override;
 	virtual void TryParts(const FDroneUiDraft& Wanted) override;
 	virtual void WorkshopDo(EDroneUiWorkshopAction Action) override;
+	virtual TSharedPtr<const FDroneSimModel> Drawing(bool bKept) override;
 	virtual FDroneUiWindow Window() const override;
 	virtual TArray<FIntPoint> WindowSizes(bool bFullscreen) const override;
 	virtual void SetWindow(const FDroneUiWindow& Wanted) override;
@@ -112,7 +113,9 @@ private:
 	/** Nul et `bBusy` : à ouvrir. */
 	TUniquePtr<FDroneSimWorkshop> Shop;
 	FDroneUiWorkshop ShopSeen;
-	/** Un modèle est en train de devenir le drone du joueur : lui donner ses réglages. */
+	/** Brouillon, puis drone gardé, lus après la demande `ShopDrawn`. */
+	TSharedPtr<const FDroneSimModel> ShopModels[2];
+	int32 ShopDrawn = INDEX_NONE;
 	int32 ContentsRead = 0;
 	bool bBetaflight = false;
 	bool bTimeTrial = false, bVersus = false, bDuel = false;

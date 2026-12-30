@@ -954,7 +954,7 @@ bool FDroneUiGameWorkshopTest::RunTest(const FString&)
 	{
 		S.Steps.Add({ What, nullptr, [Ui = S.Ui, Right] { return Right(*(*Ui)->GetModel()); }, 20 });
 	};
-	enum { BatteryRow = 3, KeepRow = 4, FlyRow = 8 };
+	enum { BatteryRow = 4, KeepRow = 5, FlyRow = 8 };
 	auto AtRow = [&](int32 Row)
 	{
 		S.Steps.Add({ TEXT("ligne de l'atelier"), nullptr, [Ui = S.Ui, Row]

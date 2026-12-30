@@ -13,6 +13,22 @@ enum class EDroneUiSource : uint8 { Supposed, ToCalibrate, Computed };
 /** Vol automatique de ce montage : mêmes valeurs que `DS_CHECK_*`. */
 enum class EDroneUiCheck : uint8 { Never, Flown, Failed };
 
+/** Place des moteurs : mêmes valeurs que `DS_LAYOUT_*`. Les deux dernières ne se demandent pas. */
+enum class EDroneUiLayout : uint8 { X, StretchedX, DeadCat, Other, Fixed };
+constexpr int32 DroneUiLayouts = 3;
+/** Mesures d'une forme, dans l'ordre de l'écran. */
+enum class EDroneUiSize : uint8 { Front, Rear, Battery, Camera };
+constexpr int32 DroneUiSizes = 4;
+
+/** Forme d'un drone. Bras du centre du châssis à l'axe du moteur, batterie vers l'avant depuis ce centre, en m ; caméra en degrés. */
+struct FDroneUiShape
+{
+	EDroneUiLayout Layout = EDroneUiLayout::X;
+	double Sizes[DroneUiSizes] = {};
+
+	bool operator==(const FDroneUiShape&) const = default;
+};
+
 /** Ce qu'un montage sait faire, jamais comparé à un vrai vol. */
 struct FDroneUiReport
 {
@@ -23,6 +39,10 @@ struct FDroneUiReport
 	/** Secondes, bas et haut : stationnaire, promenade, freestyle, course. Zéro : trop lourd. */
 	FVector2D Endurance[4] = { FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector };
 	EDroneUiSource Source = EDroneUiSource::Supposed;
+	/** Part du poids sur les moteurs avant, de 0 à 1. */
+	double FrontShare = 0;
+	/** Accélération en roulis et en tangage, en rad/s² : à comparer entre deux montages. */
+	FVector2D Agility = FVector2D::ZeroVector;
 
 	bool operator==(const FDroneUiReport&) const = default;
 };
@@ -62,15 +82,17 @@ struct FDroneUiBuild
 	EDroneUiCheck Check = EDroneUiCheck::Never;
 	/** Rang de ses pièces ; INDEX_NONE : mélange, ou fiche absente. */
 	int32 Parts[DroneUiSlots] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+	FDroneUiShape Shape;
 
 	bool operator==(const FDroneUiBuild&) const = default;
 };
 
-/** Un drone de la liste et ses pièces. */
+/** Un drone de la liste, ses pièces et sa forme. */
 struct FDroneUiDraft
 {
 	int32 Drone = 0;
 	int32 Parts[DroneUiSlots] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+	FDroneUiShape Shape;
 
 	bool operator==(const FDroneUiDraft&) const = default;
 };
@@ -93,10 +115,14 @@ struct FDroneUiWorkshop
 	TArray<FDroneUiBuild> Drones;
 	TArray<FDroneUiPart> Parts[DroneUiSlots];
 	FDroneUiDraft Draft;
+	/** Bornes des mesures, et point de départ de chaque disposition. */
+	FDroneUiShape Low, High, Starts[DroneUiLayouts];
 	/** Rien à garder : ce montage est prêt à voler. */
 	bool bKept = false;
 	/** Le drone tel qu'il est gardé, puis le brouillon. Vides s'ils n'ont pas pu être calculés. */
 	TOptional<FDroneUiReport> Before, After;
+	/** Vivacité du drone livré dont celui-ci vient ; 0 : inconnue. */
+	FVector2D Origin = FVector2D::ZeroVector;
 	/** Les refus d'abord. */
 	TArray<FDroneUiFinding> Findings;
 

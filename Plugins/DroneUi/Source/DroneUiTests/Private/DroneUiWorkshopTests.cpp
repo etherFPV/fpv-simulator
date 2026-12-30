@@ -1,12 +1,17 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Atelier, avec le faux jeu. */
+#include "DroneSimWorkshop.h"
 #include "DroneUiTestTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 namespace DroneUiWorkshopTests
 {
 using enum EDroneUiAction;
-enum ERow { Craft, Prop, Motor, Battery, Keep, Origin, Details, Check, Fly };
+enum ERow { Tab, Craft, Prop, Motor, Battery, Keep, Details, Check, Fly };
+/** Onglet Forme : garder, détails et voler y sont aussi. */
+enum EShapeRow { Layout = 1, Front, Rear, BatteryPlace, Camera, ShapeKeep, ShapeDetails, ShapeFly };
+/** Dernière ligne des détails. */
+constexpr int32 Origin = 8;
 
 struct FShop
 {
@@ -75,7 +80,7 @@ bool FDroneUiWorkshopTest::RunTest(const FString&)
 	P.Play({ Accept });
 	TestEqual(TEXT("rien à garder deux fois"), P.Fake->Keeps, 1);
 	P.Press(Details);
-	TestTrue(TEXT("détails"), P.In(EDroneUiScreen::Details) && P.M().Rows().Num() == 8);
+	TestTrue(TEXT("détails"), P.In(EDroneUiScreen::Details) && P.M().Rows().Num() == 9);
 	P.Play({ Back });
 	TestTrue(TEXT("retour sur la même ligne"), P.In(EDroneUiScreen::Workshop) && P.M().Selected() == Details);
 	const FString Own = P.W().Drones[1].Id;
@@ -313,15 +318,21 @@ bool FDroneUiWorkshopOriginTest::RunTest(const FString&)
 	using namespace DroneUiWorkshopTests;
 	FShop P;
 	double Now = 10;
+	bool bNothing = false;
+	FString Said;
 	auto Hold = [&](double Seconds)
 	{
+		P.Press(Details);
 		P.Press(Origin);
 		P.M().Tick(Now);
 		P.M().Tick(Now += Seconds);
 		P.M().Release();
+		bNothing = P.Value(Origin) == TEXT("Rien à changer");
+		Said = P.M().Effect();
+		P.Play({ Back });
 	};
 	Hold(1.1);
-	TestTrue(TEXT("déjà d'origine : rien"), P.Value(Origin) == TEXT("Rien à changer") && P.Fake->Tries == 0);
+	TestTrue(TEXT("déjà d'origine : rien"), bNothing && P.Fake->Tries == 0);
 	P.Go(Battery);
 	P.Play({ Right });
 	P.Press(Keep);
@@ -330,8 +341,142 @@ bool FDroneUiWorkshopOriginTest::RunTest(const FString&)
 	Hold(0.9);
 	TestTrue(TEXT("lâché trop tôt : rien"), P.W().Draft.Drone == 1 && P.W().Draft.Parts[1] == 1);
 	Hold(1.1);
-	TestTrue(TEXT("drone livré, pièces d'origine"), P.W().Draft == FDroneUiDraft{ 0, { 0, 0, 0 } } && P.Value(Battery).Contains(TEXT("1300")) && !P.M().Subtitle().Contains(TEXT("→")));
-	TestTrue(TEXT("dit, et le drone gardé reste"), P.M().Effect().Contains(TEXT("drone livré")) && P.W().Drones.Num() == 2 && P.W().Drones[1].Parts[2] == 1 && P.Fake->Keeps == 1);
+	TestTrue(TEXT("drone livré, pièces d'origine"), P.W().Draft == FDroneUiDraft{ 0, { 0, 0, 0 }, P.W().Drones[0].Shape } && P.Value(Battery).Contains(TEXT("1300")) && !P.M().Subtitle().Contains(TEXT("→")));
+	TestTrue(TEXT("dit, et le drone gardé reste"), Said.Contains(TEXT("drone livré")) && P.W().Drones.Num() == 2 && P.W().Drones[1].Parts[2] == 1 && P.Fake->Keeps == 1);
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWorkshopShapeTest, "DroneUi.AtelierForme")
+
+/** La forme se change avec quatre gestes, sur une copie ; ce qu'elle déplace se lit, et une forme impossible dit pourquoi. */
+bool FDroneUiWorkshopShapeTest::RunTest(const FString&)
+{
+	using namespace DroneUiWorkshopTests;
+	FShop P;
+	P.Go(Tab);
+	P.Play({ Accept, Down, Accept });
+	TestTrue(TEXT("onglet Forme, neuf lignes"), P.Value(Tab) == TEXT("Forme") && P.M().Rows().Num() == 9 && P.M().Selected() == Tab);
+	TestTrue(TEXT("forme du drone"), P.Value(Layout) == TEXT("X") && P.Value(Front) == TEXT("110,3\u00A0mm") && P.Value(BatteryPlace) == TEXT("18\u00A0mm en arrière") && P.Value(Camera) == TEXT("25°"));
+	TestTrue(TEXT("rien de changé, rien demandé"), P.Fake->Tries == 0 && !P.M().Subtitle().Contains(TEXT("→")));
+	P.Go(Front);
+	TestTrue(TEXT("bras avant en couleur"), P.M().ChosenPieces() == TArray<FString>{ TEXT("arm.front") });
+	P.Play({ Right });
+	TestTrue(TEXT("au millimètre, depuis une longueur au dixième"), P.Value(Front) == TEXT("111\u00A0mm") && P.W().Draft.Shape.Sizes[0] == 0.111 && P.W().Draft.Shape.Sizes[1] == 0.1103);
+	P.Play({ Left });
+	TestTrue(TEXT("et retour : plus rien à garder"), P.Value(Front) == TEXT("110,3\u00A0mm") && P.W().Draft.Shape == P.W().Drones[0].Shape);
+	P.Go(Layout);
+	P.Play({ Left });
+	TestTrue(TEXT("départ du DeadCat, bras et batterie"), P.Value(Layout) == TEXT("DeadCat") && P.Value(Front) == TEXT("115\u00A0mm") && P.Value(BatteryPlace) == TEXT("37\u00A0mm en arrière"));
+	TestTrue(TEXT("chiffres : ") + P.M().ShopFigures(), P.M().ShopFigures().Contains(TEXT("Montage possible")) && P.M().ShopFigures().Contains(TEXT("devant")) && P.M().ShopFigures().Contains(TEXT("roulis 96, tangage 96")) && P.M().ShopFigures().Contains(TEXT("non calé")));
+	P.Go(BatteryPlace);
+	for (int32 i = 0; i < 19; ++i)
+	{
+		P.Play({ Right });
+	}
+	TestTrue(TEXT("déséquilibre montré, avec sa valeur"), P.Value(BatteryPlace) == TEXT("18\u00A0mm en arrière") && P.M().ShopFigures().Contains(TEXT("Déséquilibré, mais volable")) && P.M().Effect().Contains(TEXT("15,3\u00A0mm (limite 10")));
+	P.Go(Layout);
+	P.Play({ Right });
+	TestTrue(TEXT("retour au X : la forme du drone, pas un départ"), P.W().Draft.Shape == P.W().Drones[0].Shape);
+	P.Go(Rear);
+	// La première longueur, 88 mm.
+	P.Play({ Accept });
+	for (int32 i = 0; i < 60 && P.Value(Rear) != TEXT("88\u00A0mm"); ++i)
+	{
+		P.Play({ Up });
+	}
+	P.Play({ Accept });
+	TestTrue(TEXT("trop court : refusé, et dit"), P.M().ShopFigures().Contains(TEXT("Montage impossible")) && P.M().Effect().Contains(TEXT("hélices qui se touchent")));
+	P.Press(ShapeKeep);
+	P.Press(ShapeFly);
+	TestTrue(TEXT("ni gardé, ni volé"), P.Fake->Keeps == 0 && P.In(EDroneUiScreen::Workshop));
+	P.Go(Rear);
+	P.Play({ Accept, Down, Back });
+	TestTrue(TEXT("choix annulé"), P.Value(Rear) == TEXT("88\u00A0mm"));
+	P.Go(Layout);
+	P.Play({ Right });
+	P.Press(ShapeKeep);
+	const FDroneUiBuild& Copy = P.W().Drones.Last();
+	TestTrue(TEXT("gardé en copie, le modèle reste"), P.Fake->Keeps == 1 && !Copy.bModel && Copy.Shape.Layout == EDroneUiLayout::StretchedX && P.W().Drones[0].Shape.Layout == EDroneUiLayout::X);
+	P.Go(Tab);
+	P.Play({ Left });
+	TestTrue(TEXT("même drone dans l'autre onglet"), P.Value(Tab) == TEXT("Pièces") && P.Value(Craft) == Copy.Name);
+
+	// La vivacité se compare au drone livré, même une fois la copie gardée.
+	FShop Cat;
+	Cat.Go(Tab);
+	Cat.Play({ Right });
+	Cat.Go(Layout);
+	Cat.Play({ Left });
+	Cat.Press(ShapeKeep);
+	TestTrue(TEXT("gardé, toujours comparé à l'origine : ") + Cat.M().ShopFigures(), Cat.Fake->Keeps == 1 && Cat.M().ShopFigures().Contains(TEXT("roulis 96, tangage 96")));
+
+	// Un angle fixé dans Réglages, Image cache celui de cette ligne : dit ici.
+	FDroneUiPrefs Prefs;
+	Prefs.Options[EDroneUiOption::Tilt] = 30;
+	FShop Fixed;
+	for (const bool bFixed : { false, true })
+	{
+		if (bFixed)
+		{
+			Fixed.Menu = MakeShared<FDroneUiModel>(Fixed.Fake, DroneUiLoadTexts(TEXT("fr")), Prefs);
+			Fixed.Play({ Down, Down, Accept });
+		}
+		Fixed.Go(Tab);
+		Fixed.Play({ Right });
+		Fixed.Go(Camera);
+		TestEqual(TEXT("angle sans effet sur la vue : ") + Fixed.M().Effect(), Fixed.M().Effect().Contains(TEXT("fixée à 30° dans Réglages, Image")), bFixed);
+	}
+
+	// Châssis sans mesures de bras, puis moteurs posés autrement.
+	P.W().Drones[0].Shape.Layout = P.W().Draft.Shape.Layout = EDroneUiLayout::Fixed;
+	P.W().Draft.Drone = 0;
+	P.M().Tick(1);
+	P.Go(Tab);
+	P.Play({ Right });
+	const int32 Tries = P.Fake->Tries;
+	for (const int32 Row : { (int32)Layout, (int32)Front, (int32)Rear })
+	{
+		P.Go(Row);
+		P.Play({ Right, Left, Left });
+	}
+	TestTrue(TEXT("ne se règle pas, et dit"), P.Value(Layout) == TEXT("Ne se règle pas") && P.Fake->Tries == Tries);
+	P.W().Drones[0].Shape.Layout = P.W().Draft.Shape.Layout = EDroneUiLayout::Other;
+	P.M().Tick(2);
+	TestTrue(TEXT("autre forme"), P.Value(Layout) == TEXT("Autre forme"));
+	P.Go(Layout);
+	P.Play({ Right });
+	TestTrue(TEXT("une disposition la remplace"), P.Value(Layout) == TEXT("X"));
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiWorkshopHangarTest, "DroneUi.AtelierDessin")
+
+/** Le dessin suit l'atelier et « Ton drone », et s'arrête ailleurs : l'atelier se ferme, sa liste de drones revient. */
+bool FDroneUiWorkshopHangarTest::RunTest(const FString&)
+{
+	using namespace DroneUiWorkshopTests;
+	FShop P;
+	P.Fake->FakeDrawings[0] = P.Fake->FakeDrawings[1] = MakeShared<FDroneSimModel>();
+	P.Press(Keep);
+	P.Press(Fly);
+	TestTrue(TEXT("avant le vol : fermé"), !P.Fake->bWorkshopKept);
+	P.Play({ Back });
+	P.M().Tick(1);
+	TestTrue(TEXT("ton drone, fait à l'atelier : ouvert pour le dessiner"), P.In(EDroneUiScreen::Hangar) && P.Fake->bWorkshopKept && P.W().Draft.Drone == 1 && P.M().Drawing(true));
+	P.Go(0);
+	P.Play({ Right });
+	P.M().Tick(2);
+	TestTrue(TEXT("drone livré : aucun dessin de pièces"), !P.M().Choice().Drone.StartsWith(TEXT("local/")) && !P.M().Drawing(true));
+	// Son matériel : l'atelier part du 5 pouces générique, et laisse intact le drone montré avant.
+	P.Play({ Down, Down, Accept });
+	P.M().Tick(3);
+	TestTrue(TEXT("atelier depuis un drone livré : le générique"), P.In(EDroneUiScreen::Workshop) && P.W().Draft.Drone == 0 && P.Value(Craft) == TEXT("5 pouces générique"));
+	P.Go(Battery);
+	P.Play({ Right });
+	P.Press(Keep);
+	TestTrue(TEXT("gardé en copie, l'autre drone intact"), P.Fake->Keeps == 2 && P.W().Drones.Num() == 3 && P.W().Drones[1].Parts[2] == 0 && P.W().Drones[2].Parts[2] == 1);
+	P.Play({ Back, Back });
+	TestTrue(TEXT("refermé en partant"), P.In(EDroneUiScreen::Home) && !P.Fake->bWorkshopKept);
 	return true;
 }
 
@@ -372,7 +517,7 @@ bool FDroneUiWorkshopMessagesTest::RunTest(const FString&)
 	// L'atelier refuse de s'ouvrir : dit, et le retour marche.
 	FShop Closed(TEXT("fr"), [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
 	TestTrue(TEXT("fermé, et dit"), Closed.M().Effect().Contains(TEXT("illisibles")) && Closed.Value(Craft) == TEXT("indisponible"));
-	for (int32 Row = 0; Row < 9; ++Row)
+	for (int32 Row = Craft; Row < 9; ++Row)
 	{
 		if (Row != Details)
 		{

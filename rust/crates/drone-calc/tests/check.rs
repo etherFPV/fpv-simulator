@@ -134,9 +134,9 @@ fn trapped_builds() {
     };
     accepted(&b);
 
-    // Hélices descendues dans les bras du châssis.
+    // Hélices descendues dans un corps de châssis très large.
     let mut b = Build::generic();
-    b.part("frame/generic").shape = Shape::Box {
+    b.part("frame/generic-arms").shape = Shape::Box {
         size_m: [0.16, 0.16, 0.03],
     };
     for p in b
@@ -284,7 +284,7 @@ fn warnings_do_not_refuse() {
     warned(&b, "PROP_UNTESTED");
 
     let mut b = Build::generic();
-    b.set("frame/generic", "ducted", 1.0);
+    b.set("frame/generic-arms", "ducted", 1.0);
     warned(&b, "DUCTED");
 
     for (id, code) in [

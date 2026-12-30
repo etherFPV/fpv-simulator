@@ -1,0 +1,37 @@
+# Pièce générique, sans modèle réel : les sources donnent un ordre de grandeur, pas ce châssis.
+schema = 1
+id = "frame/generic-arms"
+kind = "frame"
+
+[params]
+# Corps seul : 130 g en tout, comme `frame/generic`, moins les quatre bras du X de départ.
+mass_kg = { v = 0.092635, src = "suppose", sigma = 0.2 }
+mount_mm = { v = 16, src = "suppose", sigma = 0 }
+arm_width_m = { v = 0.012, src = "suppose", sigma = 0.1, ref = "largeur" }
+arm_thickness_m = { v = 0.005, src = "suppose", sigma = 0.1, ref = "epaisseur" }
+# Largeur × épaisseur × 1 550 kg/m³ (0,056 lb/in³).
+arm_kg_m = { v = 0.0930, src = "suppose", sigma = 0.15, ref = "carbone" }
+# Vis du corps : plus près du centre, un bras traverserait l'ESC.
+arm_root_x_m = { v = 0.029, src = "suppose", sigma = 0.2 }
+arm_root_y_m = { v = 0.017, src = "suppose", sigma = 0.2 }
+# Rayon du cercle des vis du moteur, 8 mm, et 3,2 mm de matière autour.
+arm_plate_radius_m = { v = 0.0112, src = "suppose", sigma = 0.1 }
+
+[shape]
+kind = "box"
+size_m = [0.170, 0.045, 0.030]
+
+[sources.largeur]
+url = "https://blog.patshead.com/2019/07/my-open-source-5-inch-fpv-freestyle-miniquad-frame-the-falcon.html"
+date = "2026-12-29"
+license = "aucune indiquée ; mesure seule"
+
+[sources.epaisseur]
+url = "https://oscarliang.com/fpv-drone-frames/"
+date = "2026-12-29"
+license = "aucune indiquée ; mesure seule"
+
+[sources.carbone]
+url = "https://dragonplate.com/Quasi-isotropic-Carbon-Fiber-Uni-Sheet-1_8-x-6-x-6"
+date = "2026-12-29"
+license = "aucune indiquée ; mesure seule"

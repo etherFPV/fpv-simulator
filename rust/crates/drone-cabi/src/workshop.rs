@@ -5,11 +5,16 @@ use crate::session::{Failure, text};
 use crate::types::*;
 use content_id::LOCAL;
 use drone_bf_link::EepromStore;
-use drone_spec::{Kind, Part};
+use drone_calc::Layout;
+use drone_shape::{Piece, Role};
+use drone_spec::{Kind, Part, Sheet};
 use hangar_core::Refusal;
 use hangar_core::catalog::models;
 use hangar_core::flight::{Flight, Problem};
+use hangar_core::shape::{self, Plan, Shape};
 use hangar_core::workspace::{Base, Change, Check, Programs, Report, Workspace};
+use std::cell::OnceCell;
+use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -34,6 +39,7 @@ enum Order {
     Try {
         drone: usize,
         parts: [u32; 3],
+        shape: Option<Shape>,
     },
     Keep,
     Validate,
@@ -48,6 +54,8 @@ struct State {
     view: DsWorkshopView,
     drones: Vec<DsWorkshopDrone>,
     parts: Parts,
+    /// Dessin du drone gardé, puis du brouillon.
+    models: Models,
     /// Départ du vol automatique.
     started: Option<Instant>,
 }
@@ -100,6 +108,7 @@ impl DsWorkshop {
                 view: empty(),
                 drones: vec![],
                 parts: Default::default(),
+                models: Default::default(),
                 started: None,
             }),
         });
@@ -139,15 +148,43 @@ impl DsWorkshop {
         found.ok_or(Failure::Argument("Pièce inconnue"))
     }
 
-    pub fn attempt(&self, drone: u32, parts: [u32; 3]) -> Result<(), Failure> {
-        self.drone(drone)?;
+    pub fn model(&self, kept: bool) -> Result<DsWorkshopModel, Failure> {
+        let state = lock(&self.shared);
+        if state.view.busy != 0 {
+            return Err(Failure::State("L'atelier travaille encore"));
+        }
+        let drawn = state.models[usize::from(!kept)].as_ref();
+        Ok(DsWorkshopModel {
+            pieces: drawn.map_or(std::ptr::null(), |d| d.out.as_ptr()),
+            count: drawn.map_or(0, |d| d.out.len() as u32),
+            reserved: 0,
+            cg_m: drawn.map_or([0.0; 3], |d| d.cg_m),
+        })
+    }
+
+    /// Sans `shape`, la forme que le drone a déjà.
+    pub fn attempt(
+        &self,
+        drone: u32,
+        parts: [u32; 3],
+        shape: Option<DsWorkshopShape>,
+    ) -> Result<(), Failure> {
+        let own = asked(&self.drone(drone)?.shape);
+        let shape = shape.as_ref().map(asked);
+        if shape.is_some_and(|s| !allowed(&s, &own)) {
+            return Err(Failure::Argument("Forme hors des bornes"));
+        }
         for (slot, part) in (0..).zip(parts) {
             if part != DS_WORKSHOP_SAME {
                 self.part(slot, part)?;
             }
         }
         let drone = drone as usize;
-        self.send(Order::Try { drone, parts })
+        self.send(Order::Try {
+            drone,
+            parts,
+            shape,
+        })
     }
 
     pub fn act(&self, action: u32) -> Result<(), Failure> {
@@ -215,6 +252,122 @@ fn empty() -> DsWorkshopView {
         before: DsWorkshopReport::default(),
         after: DsWorkshopReport::default(),
         findings: Default::default(),
+        shape: DsWorkshopShape::default(),
+        shape_low: bound(shape::LOW),
+        shape_high: bound(shape::HIGH),
+        shape_starts: LAYOUTS.map(|l| shown(&Shape::start(l, 0.0))),
+        origin_agility: [0.0; 2],
+    }
+}
+
+const LAYOUTS: [Layout; 3] = [Layout::X, Layout::StretchedX, Layout::DeadCat];
+
+fn bound([front_m, rear_m, battery_m, camera_deg]: [f64; 4]) -> DsWorkshopShape {
+    DsWorkshopShape {
+        layout: 0,
+        reserved: 0,
+        front_m,
+        rear_m,
+        battery_m,
+        camera_deg,
+    }
+}
+
+fn shown(s: &Shape) -> DsWorkshopShape {
+    let layout = match s.plan {
+        Plan::Known(Layout::X) => DS_LAYOUT_X,
+        Plan::Known(Layout::StretchedX) => DS_LAYOUT_STRETCHED_X,
+        Plan::Known(Layout::DeadCat) => DS_LAYOUT_DEAD_CAT,
+        Plan::Other => DS_LAYOUT_OTHER,
+        Plan::Fixed => DS_LAYOUT_FIXED,
+    };
+    DsWorkshopShape {
+        layout,
+        ..bound(s.sizes())
+    }
+}
+
+fn asked(s: &DsWorkshopShape) -> Shape {
+    let plan = match s.layout {
+        DS_LAYOUT_OTHER => Plan::Other,
+        known => (LAYOUTS.get(known as usize)).map_or(Plan::Fixed, |l| Plan::Known(*l)),
+    };
+    Shape {
+        plan,
+        front_m: s.front_m,
+        rear_m: s.rear_m,
+        battery_m: s.battery_m,
+        camera_deg: s.camera_deg,
+    }
+}
+
+/// Dans les bornes, ou comme le drone gardé : une fiche écrite à la main peut en sortir.
+fn allowed(wanted: &Shape, own: &Shape) -> bool {
+    let known = matches!(wanted.plan, Plan::Known(_)) && own.plan != Plan::Fixed;
+    // Sans disposition, les moteurs restent : une autre longueur ne se ferait pas.
+    let fixed = wanted.plan == own.plan && wanted.sizes()[..2] == own.sizes()[..2];
+    let sizes = wanted.sizes().into_iter().zip(own.sizes()).enumerate();
+    let inside = |k: usize, v: f64| (shape::LOW[k]..=shape::HIGH[k]).contains(&v);
+    (known || fixed) && { sizes }.all(|(k, (v, own))| v == own || inside(k, v))
+}
+
+/// Dessin gardé ici, avec les pointeurs que lit l'appelant.
+struct Drawn {
+    /// Ce que `out` montre.
+    _kept: Vec<(CString, Vec<u32>, Piece)>,
+    out: Vec<DsWorkshopPiece>,
+    cg_m: [f64; 3],
+}
+
+// SAFETY: les pointeurs de `out` visent `_kept`, que rien ne change après `new`.
+unsafe impl Send for Drawn {}
+
+/// Drone gardé, puis brouillon.
+type Models = [Option<Drawn>; 2];
+
+impl Drawn {
+    fn new(r: &Report) -> Self {
+        let pieces = drone_shape::pieces(&r.assembly).into_iter().map(|p| {
+            let name = CString::new(p.slot.as_str()).unwrap_or_default();
+            let roles = p.roles.iter().map(|r| role(*r)).collect();
+            (name, roles, p)
+        });
+        let kept: Vec<(CString, Vec<u32>, Piece)> = pieces.collect();
+        let out = kept.iter().map(|(name, roles, p)| DsWorkshopPiece {
+            mesh: DsMesh {
+                name: name.as_ptr(),
+                vertices: p.points_m.as_ptr().cast(),
+                triangles: p.triangles.as_ptr().cast(),
+                vertex_count: p.points_m.len() as u32,
+                triangle_count: p.triangles.len() as u32,
+                material: 0,
+                reserved: 0,
+            },
+            roles: roles.as_ptr(),
+            apart_m: p.apart_m,
+            center_m: p.spin.map_or([0.0; 3], |s| s.center_m),
+            axis: p.spin.map_or([0.0; 3], |s| s.axis),
+            spin: p.spin.map_or(0, |s| if s.direct { 1 } else { -1 }),
+            uncounted: p.uncounted.into(),
+        });
+        Self {
+            out: out.collect(),
+            _kept: kept,
+            cg_m: r.cg_m.v,
+        }
+    }
+}
+
+fn role(r: Role) -> u32 {
+    match r {
+        Role::Carbon => DS_ROLE_CARBON,
+        Role::Metal => DS_ROLE_METAL,
+        Role::Copper => DS_ROLE_COPPER,
+        Role::Plastic => DS_ROLE_PLASTIC,
+        Role::Board => DS_ROLE_BOARD,
+        Role::Chip => DS_ROLE_CHIP,
+        Role::Wrap => DS_ROLE_WRAP,
+        Role::Lens => DS_ROLE_LENS,
     }
 }
 
@@ -223,6 +376,7 @@ struct Answer {
     view: DsWorkshopView,
     drones: Option<Drones>,
     parts: Option<Parts>,
+    models: Models,
 }
 
 impl Answer {
@@ -231,6 +385,7 @@ impl Answer {
             view: DsWorkshopView { problem, ..empty() },
             drones: None,
             parts: None,
+            models: Default::default(),
         }
     }
 }
@@ -249,6 +404,7 @@ fn run(
         let mut made = made.unwrap_or_else(|_| {
             let mut failed = Answer::failed(DS_WORKSHOP_INTERNAL);
             (failed.view.drone, failed.view.parts) = (state.view.drone, state.view.parts);
+            failed.view.shape = state.view.shape;
             failed
         });
         if let Some(drones) = made.drones.take() {
@@ -262,6 +418,7 @@ fn run(
         next.drone_count = state.drones.len() as u32;
         next.part_counts = [0, 1, 2].map(|k: usize| state.parts[k].len() as u32);
         state.started = None;
+        state.models = made.models;
         state.view = next;
     }
 }
@@ -295,10 +452,15 @@ struct Bench {
     /// Le brouillon : un rang de `rows` et des pièces.
     drone: usize,
     wanted: [u32; 3],
+    /// Vide : la forme que le drone a déjà.
+    reshaped: Option<Shape>,
+    origin: OnceCell<[f64; 2]>,
 }
 
 struct Row {
     base: Base,
+    sheet: Sheet,
+    shape: Shape,
     parts: [u32; 3],
     ready: bool,
 }
@@ -334,6 +496,8 @@ impl Bench {
             rows: vec![],
             drone: 0,
             wanted: [DS_WORKSHOP_SAME; 3],
+            reshaped: None,
+            origin: OnceCell::new(),
         };
         Ok((bench, parts))
     }
@@ -341,18 +505,23 @@ impl Bench {
     /// Demande, puis brouillon recalculé.
     fn obey(&mut self, order: &Order, stop: &dyn Fn() -> bool) -> Answer {
         let (mut failed, mut view, mut drones) = (0, empty(), None);
+        let mut models = Models::default();
         let mut done = match *order {
             Order::Open => Ok(()),
-            Order::Try { drone, parts } => {
-                (self.drone, self.wanted) = (drone, parts);
-                self.report(&mut view)
+            Order::Try {
+                drone,
+                parts,
+                shape,
+            } => {
+                (self.drone, self.wanted, self.reshaped) = (drone, parts, shape);
+                self.report(&mut view, &mut models)
             }
             Order::Keep => self.keep(),
             Order::Validate => self.validate(stop).map(|parts| failed = parts),
         };
         let conflict = done == Err(DS_WORKSHOP_CONFLICT);
         if conflict {
-            self.wanted = [DS_WORKSHOP_SAME; 3];
+            (self.wanted, self.reshaped) = ([DS_WORKSHOP_SAME; 3], None);
         }
         if conflict || !matches!(order, Order::Try { .. }) {
             match self.reload() {
@@ -360,7 +529,7 @@ impl Bench {
                 Err(e) => done = done.and(Err(problem(&e))),
             }
             view = empty();
-            let shown = self.report(&mut view);
+            let shown = self.report(&mut view, &mut models);
             // Montage impossible faute de calcul : sa raison, pas un refus muet.
             done = match done {
                 Err(DS_WORKSHOP_IMPOSSIBLE) => shown.and(done),
@@ -375,6 +544,7 @@ impl Bench {
             view,
             drones,
             parts: None,
+            models,
         }
     }
 
@@ -385,25 +555,29 @@ impl Bench {
         let (mut rows, mut shown) = (vec![], vec![]);
         for name in models() {
             let sheet = hangar_core::catalog::model(name)?;
-            let parts = self.ranks(&sheet);
+            let (parts, shape) = (self.ranks(&sheet), self.shape(&sheet));
+            shown.push(row(String::new(), &sheet.name, parts, &shape, None));
             rows.push(Row {
                 base: Base::Model(name),
+                sheet,
+                shape,
                 parts,
                 ready: false,
             });
-            shown.push(row(String::new(), &sheet.name, parts, None));
         }
         for d in listed {
             // Illisible : le menu des drones le montre, avec la raison.
             let Ok((rev, sheet)) = self.workspace.read(&d.id, None) else {
                 continue;
             };
-            let parts = self.ranks(&sheet);
+            let (parts, shape) = (self.ranks(&sheet), self.shape(&sheet));
             let check = self.workspace.playable(&d.id).ok().map(|p| p.check);
             let id = format!("{LOCAL}/{}", d.id);
-            shown.push(row(id, &sheet.name, parts, check));
+            shown.push(row(id, &sheet.name, parts, &shape, check));
             rows.push(Row {
                 base: Base::Drone(d.id, rev),
+                sheet,
+                shape,
                 parts,
                 ready: check.is_some(),
             });
@@ -419,7 +593,7 @@ impl Bench {
     }
 
     /// Rang des pièces de cette fiche ; quatre moteurs différents n'en ont pas.
-    fn ranks(&self, sheet: &drone_spec::Sheet) -> [u32; 3] {
+    fn ranks(&self, sheet: &Sheet) -> [u32; 3] {
         std::array::from_fn(|k| {
             let kind = SLOTS[k].1;
             let mut all = sheet.placed.iter().map(|p| &p.part);
@@ -433,9 +607,19 @@ impl Bench {
         })
     }
 
-    /// Seules les pièces qui changent.
+    fn shape(&self, sheet: &Sheet) -> Shape {
+        let frame = sheet.placed.iter().find(|p| p.slot == "frame");
+        let frame = frame.and_then(|p| self.workspace.catalog.find(&p.part));
+        let arms = frame.is_some_and(|f| f.params.contains_key("arm_kg_m"));
+        shape::read(sheet, arms)
+    }
+
+    /// La forme, puis les pièces qui changent.
     fn changes(&self) -> Vec<Change> {
-        let now = self.rows[self.drone].parts;
+        let row = &self.rows[self.drone];
+        let reshaped = self.reshaped.as_ref();
+        let mut out = reshaped.map_or(vec![], |s| shape::changes(&row.sheet, &row.shape, s));
+        let now = row.parts;
         let wanted = self.wanted.into_iter().zip(now).enumerate();
         let wanted = wanted.filter(|(_, (w, now))| *w != DS_WORKSHOP_SAME && w != now);
         let change = |(k, (w, _)): (usize, (u32, u32))| Change {
@@ -443,7 +627,8 @@ impl Bench {
             part: Some(self.ids[k][w as usize].clone()),
             ..Change::default()
         };
-        wanted.map(change).collect()
+        out.extend(wanted.map(change));
+        out
     }
 
     fn keep(&mut self) -> Result<(), u32> {
@@ -458,7 +643,7 @@ impl Bench {
         }
         // Retrouvé par `reload`, à sa nouvelle révision.
         self.rows[self.drone].base = Base::Drone(id, 0);
-        self.wanted = [DS_WORKSHOP_SAME; 3];
+        (self.wanted, self.reshaped) = ([DS_WORKSHOP_SAME; 3], None);
         Ok(())
     }
 
@@ -487,8 +672,8 @@ impl Bench {
         }
     }
 
-    /// Avant et après, avec ce qui ne va pas.
-    fn report(&self, view: &mut DsWorkshopView) -> Result<(), u32> {
+    /// Avant et après, avec ce qui ne va pas, et leurs dessins, même d'un montage refusé.
+    fn report(&self, view: &mut DsWorkshopView, models: &mut Models) -> Result<(), u32> {
         let row = &self.rows[self.drone];
         let changes = self.changes();
         view.drone = self.drone as u32;
@@ -496,6 +681,10 @@ impl Bench {
             DS_WORKSHOP_SAME => row.parts[k],
             wanted => wanted,
         });
+        view.shape = shown(self.reshaped.as_ref().unwrap_or(&row.shape));
+        for start in &mut view.shape_starts {
+            start.camera_deg = view.shape.camera_deg;
+        }
         view.kept = u32::from(row.ready && changes.is_empty());
         let preview = |changes: &[Change]| {
             let made = self.workspace.preview(&row.base, changes);
@@ -507,11 +696,17 @@ impl Bench {
         {
             (view.has_before, view.before) = (1, figures(b, f));
         }
+        models[0] = before.as_ref().ok().map(Drawn::new);
+        view.origin_agility = match row.base {
+            Base::Model(_) => view.before.agility,
+            Base::Drone(..) => self.origin(),
+        };
         let after = match before {
             // Une pièce manque au drone gardé : le nouveau montage s'en passe peut-être.
             Ok(_) | Err(DS_WORKSHOP_PART) if !changes.is_empty() => preview(&changes)?,
             before => before?,
         };
+        models[1] = Some(Drawn::new(&after));
         let Some(flight) = after.flight.as_ref() else {
             let why = after.blocked.as_ref().ok_or(DS_WORKSHOP_PART)?;
             (view.findings[0], view.finding_count) = (self.finding(why, 1), 1);
@@ -530,6 +725,15 @@ impl Bench {
             }
         }
         Ok(())
+    }
+
+    /// Vivacité du premier modèle, calculée une fois : toutes les copies en viennent.
+    fn origin(&self) -> [f64; 2] {
+        *self.origin.get_or_init(|| {
+            let made = self.workspace.preview(&self.rows[0].base, &[]);
+            let flight = made.ok().and_then(|r| r.flight);
+            flight.map_or([0.0; 2], |f| f.agility_rad_s2)
+        })
     }
 
     fn finding(&self, p: &Problem, refusal: u32) -> DsWorkshopFinding {
@@ -551,7 +755,13 @@ impl Bench {
     }
 }
 
-fn row(id: String, name: &str, parts: [u32; 3], check: Option<Check>) -> DsWorkshopDrone {
+fn row(
+    id: String,
+    name: &str,
+    parts: [u32; 3],
+    shape: &Shape,
+    check: Option<Check>,
+) -> DsWorkshopDrone {
     DsWorkshopDrone {
         model: id.is_empty().into(),
         id: text(&id),
@@ -559,6 +769,7 @@ fn row(id: String, name: &str, parts: [u32; 3], check: Option<Check>) -> DsWorks
         parts,
         ready: check.is_some().into(),
         check: check.map_or(DS_CHECK_NEVER, check_code),
+        shape: shown(shape),
     }
 }
 
@@ -597,6 +808,8 @@ fn figures(r: &Report, f: &Flight) -> DsWorkshopReport {
         endurance_s: endurance.unwrap_or_default(),
         cells: f.cells,
         source: source(f.src).min(source(r.mass_kg.src.name())),
+        front_share: f.front_share,
+        agility: f.agility_rad_s2,
     }
 }
 
@@ -708,7 +921,7 @@ mod tests {
     fn with(w: &DsWorkshop, slot: u32, id: &str) -> DsWorkshopView {
         let mut parts = [DS_WORKSHOP_SAME; 3];
         parts[slot as usize] = rank(w, slot, id);
-        w.attempt(w.view().drone, parts).ok().unwrap();
+        w.attempt(w.view().drone, parts, None).ok().unwrap();
         done(w)
     }
 
@@ -737,11 +950,123 @@ mod tests {
         assert_eq!(d.name, text("5 pouces générique 2"));
         assert_eq!((d.model, d.ready, d.check), (0, 1, DS_CHECK_NEVER));
         // Le modèle n'a pas changé : une autre copie en repart.
-        w.attempt(0, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+        w.attempt(0, [DS_WORKSHOP_SAME; 3], None).ok().unwrap();
         assert_eq!(done(&w).before.mass_kg, v.before.mass_kg);
         let again = ask(&w, DS_WORKSHOP_KEEP);
         let d = w.drone(again.drone).ok().unwrap();
         assert_eq!((again.drone_count, d.id), (3, text("local/generic-5in-3")));
+    }
+
+    fn reshape(w: &DsWorkshop, edit: impl Fn(&mut DsWorkshopShape)) -> DsWorkshopView {
+        let v = w.view();
+        let mut shape = v.shape;
+        edit(&mut shape);
+        let asked = w.attempt(v.drone, [DS_WORKSHOP_SAME; 3], Some(shape));
+        asked.ok().unwrap();
+        done(w)
+    }
+
+    /// Emplacement et boîte des pièces dessinées.
+    fn drawn(w: &DsWorkshop, kept: bool) -> Vec<(String, [f32; 3], [f32; 3])> {
+        let m = w.model(kept).ok().unwrap();
+        // SAFETY: aucune demande avant la fin de la lecture.
+        unsafe {
+            let all = std::slice::from_raw_parts(m.pieces, m.count as usize);
+            let one = |p: &DsWorkshopPiece| {
+                let name = std::ffi::CStr::from_ptr(p.mesh.name).to_str().unwrap();
+                let count = p.mesh.vertex_count as usize;
+                let points = std::slice::from_raw_parts(p.mesh.vertices.cast::<[f32; 3]>(), count);
+                let pick = |f: fn(f32, f32) -> f32| {
+                    let all = points.iter().copied();
+                    all.reduce(|a, p| std::array::from_fn(|k| f(a[k], p[k])))
+                };
+                let roles = std::slice::from_raw_parts(p.roles, p.mesh.triangle_count as usize);
+                assert!(roles.iter().all(|r| *r <= DS_ROLE_LENS));
+                let (low, high) = (pick(f32::min), pick(f32::max));
+                (name.to_owned(), low.unwrap(), high.unwrap())
+            };
+            all.iter().map(one).collect()
+        }
+    }
+
+    #[test]
+    fn a_new_shape_is_a_copy_and_is_drawn() {
+        let p = Player::new("forme");
+        let w = p.open(LONG);
+        let start = w.drone(0).ok().unwrap().shape;
+        assert_eq!(start.layout, DS_LAYOUT_X);
+        assert_eq!((w.view().shape, drawn(&w, true)), (start, drawn(&w, false)));
+        let v = reshape(&w, |s| {
+            (s.layout, s.front_m, s.battery_m) = (DS_LAYOUT_DEAD_CAT, 0.115, -0.037);
+            (s.rear_m, s.camera_deg) = (0.115, 40.0);
+        });
+        assert_eq!((v.problem, v.finding_count, v.kept), (0, 0, 0), "{v:?}");
+        assert!(v.after.front_share > v.before.front_share && v.after.agility != v.before.agility);
+        let motor = |kept| {
+            let all = drawn(&w, kept);
+            let one = all.iter().find(|p| p.0 == "motor.front_left");
+            let (_, low, high) = one.unwrap();
+            [0, 1].map(|k| ((low[k] + high[k]) * 500.0).round())
+        };
+        assert_eq!((motor(true), motor(false)), ([78.0, 78.0], [58.0, 100.0]));
+        assert_eq!(v.shape_starts[2].camera_deg, 40.0, "la caméra reste");
+        let kept = ask(&w, DS_WORKSHOP_KEEP);
+        assert_eq!((kept.problem, kept.kept, kept.drone), (0, 1, 1));
+        assert_eq!(kept.shape, v.shape);
+        // Une fois gardé, l'origine reste le drone livré, pas la copie.
+        assert_eq!(v.origin_agility, v.before.agility);
+        assert_eq!(kept.origin_agility, v.origin_agility);
+        assert_ne!(kept.before.agility, kept.origin_agility);
+        assert_eq!(w.drone(0).ok().unwrap().shape, start, "modèle intact");
+        // Changée avec une batterie plus haute : les deux se font, dans la même demande.
+        let mut parts = [DS_WORKSHOP_SAME; 3];
+        parts[2] = rank(&w, DS_WORKSHOP_BATTERY, "battery/generic-2200");
+        let mut shape = kept.shape;
+        shape.battery_m = -0.030;
+        w.attempt(1, parts, Some(shape)).ok().unwrap();
+        let both = done(&w);
+        assert_eq!((both.shape, both.parts[2]), (shape, parts[2]));
+        assert!(both.after.mass_kg > kept.after.mass_kg + 0.1);
+        let bottom = |kept| {
+            let all = drawn(&w, kept);
+            all.iter().find(|p| p.0 == "battery").unwrap().1[2]
+        };
+        assert!(
+            (bottom(true) - bottom(false)).abs() < 1e-5,
+            "toujours posée"
+        );
+    }
+
+    /// Un montage impossible se dessine, et sa raison se lit ; il ne se garde pas.
+    #[test]
+    fn a_refused_shape_is_drawn_not_kept() {
+        let p = Player::new("forme-refus");
+        let w = p.open(LONG);
+        let v = reshape(&w, |s| (s.front_m, s.rear_m) = (0.088, 0.088));
+        assert_eq!(v.findings[0].code, DS_FINDING_PROPS_TOUCH);
+        assert_ne!(drawn(&w, true), drawn(&w, false));
+        assert_eq!(ask(&w, DS_WORKSHOP_KEEP).problem, DS_WORKSHOP_IMPOSSIBLE);
+        assert_eq!(w.view().shape, v.shape, "le brouillon reste");
+        assert_eq!(fs::read_dir(p.0.join("data/drones")).unwrap().count(), 0);
+        // Hors des bornes, sans disposition, ou pas un nombre : refusé tout de suite.
+        let start = w.drone(0).ok().unwrap().shape;
+        for bad in [
+            DsWorkshopShape {
+                front_m: 0.087,
+                ..start
+            },
+            DsWorkshopShape {
+                camera_deg: f64::NAN,
+                ..start
+            },
+            DsWorkshopShape {
+                layout: DS_LAYOUT_OTHER,
+                ..start
+            },
+            DsWorkshopShape { layout: 9, ..start },
+        ] {
+            assert!(w.attempt(0, [DS_WORKSHOP_SAME; 3], Some(bad)).is_err());
+        }
     }
 
     #[test]
@@ -789,7 +1114,7 @@ mod tests {
             assert_eq!(f.try_slot, DS_WORKSHOP_PROP);
             let mut parts = [DS_WORKSHOP_SAME; 3];
             parts[0] = f.try_part;
-            w.attempt(0, parts).ok().unwrap();
+            w.attempt(0, parts, None).ok().unwrap();
             assert_eq!(done(&w).has_after, 1, "la pièce conseillée se calcule");
         }
         assert_eq!(fs::read_dir(p.0.join("data/drones")).unwrap().count(), 0);
@@ -805,7 +1130,7 @@ mod tests {
         fs::rename(&built, &aside).unwrap();
         fs::write(&built, "").unwrap();
         for _ in 0..3 {
-            w.attempt(0, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+            w.attempt(0, [DS_WORKSHOP_SAME; 3], None).ok().unwrap();
             done(&w);
             let v = ask(&w, DS_WORKSHOP_KEEP);
             assert_eq!((v.problem, v.drone_count), (DS_WORKSHOP_FILES, 2));
@@ -813,7 +1138,7 @@ mod tests {
         let changed = |w: &DsWorkshop| {
             let mut parts = [DS_WORKSHOP_SAME; 3];
             parts[2] = rank(w, DS_WORKSHOP_BATTERY, "battery/generic-2200");
-            w.attempt(1, parts).ok().unwrap();
+            w.attempt(1, parts, None).ok().unwrap();
             done(w);
             ask(w, DS_WORKSHOP_KEEP)
         };
@@ -915,6 +1240,7 @@ mod tests {
         let v = w.view();
         assert!(v.flying == 1 && v.elapsed_s > 0.0 && v.busy == 1);
         assert!(w.act(DS_WORKSHOP_KEEP).is_err(), "une demande à la fois");
+        assert!(w.model(false).is_err(), "le dessin va changer");
         let v = ask(&w, DS_WORKSHOP_STOP);
         assert_eq!((v.problem, v.flying), (DS_WORKSHOP_STOPPED, 0));
         gone(2);
@@ -926,7 +1252,7 @@ mod tests {
 
         // Dix fois le calcul qui précède le vol : une machine chargée lance quand même les deux.
         let w = p.open(Duration::from_secs(2));
-        w.attempt(1, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+        w.attempt(1, [DS_WORKSHOP_SAME; 3], None).ok().unwrap();
         done(&w);
         assert_eq!(ask(&w, DS_WORKSHOP_VALIDATE).problem, DS_WORKSHOP_TIMEOUT);
         gone(6);
@@ -964,7 +1290,7 @@ mod tests {
         fs::remove_file(catalog.join("perso.toml")).unwrap();
 
         let w = p.open(LONG);
-        w.attempt(1, [DS_WORKSHOP_SAME; 3]).ok().unwrap();
+        w.attempt(1, [DS_WORKSHOP_SAME; 3], None).ok().unwrap();
         let v = done(&w);
         assert_eq!((v.problem, v.has_after), (DS_WORKSHOP_PART, 0));
         let v = with(&w, DS_WORKSHOP_BATTERY, "battery/generic-1480");

@@ -3,7 +3,7 @@ use drone_calc::{
     CalcError, Finding, Physics, Profile, check, command_low, endurance, full_throttle, held,
     hover_range, physics, pull, settings, steady,
 };
-use drone_params::Provenance;
+use drone_params::{DroneParams, Provenance};
 use drone_power::Air;
 use drone_spec::{Assembly, Part};
 use serde::Serialize;
@@ -63,6 +63,10 @@ pub struct Flight {
     /// Provenance la plus faible des valeurs employées.
     pub src: &'static str,
     pub thrust_to_weight: f64,
+    /// Part du poids que portent les moteurs avant, en stationnaire.
+    pub front_share: f64,
+    /// Accélération en roulis et en tangage, moteurs d'un côté à fond, de l'autre arrêtés.
+    pub agility_rad_s2: [f64; 2],
     /// Batterie pleine, plein gaz.
     pub max_current_a: f64,
     /// À mi-charge ; `None` : ne tient pas en l'air.
@@ -149,6 +153,8 @@ pub fn flight(
     let flight = Flight {
         src: weakest(&p),
         thrust_to_weight: full.thrust_n / weight,
+        front_share: front_share(&p.params),
+        agility_rad_s2: agility(&p.params, full.thrust_n),
         max_current_a: full.bus_a,
         hover_command: hover(0.5),
         hover_command_low: range.map(|r| command_low(r[0])),
@@ -165,6 +171,21 @@ pub fn flight(
         constants: p.constants,
     };
     Ok((flight, files))
+}
+
+/// Les places des moteurs se comptent depuis le centre de gravité.
+fn front_share(p: &DroneParams) -> f64 {
+    let [rear, front] = [[0, 2], [1, 3]].map(|pair| {
+        let x = pair.map(|k: usize| p.rotors[k].pos_m[0]);
+        (x[0] + x[1]) / 2.0
+    });
+    -rear / (front - rear)
+}
+
+fn agility(p: &DroneParams, thrust_n: f64) -> [f64; 2] {
+    let reach = |k: usize| p.rotors.iter().map(|r| r.pos_m[k].abs()).sum::<f64>();
+    [(0, 1), (1, 0)]
+        .map(|(axis, along)| thrust_n / 4.0 * reach(along) / 2.0 / p.body.inertia_kg_m2[axis][axis])
 }
 
 fn problem(f: Finding) -> Problem {

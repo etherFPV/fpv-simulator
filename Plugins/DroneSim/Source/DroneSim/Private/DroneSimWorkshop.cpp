@@ -1,12 +1,30 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "DroneSimWorkshop.h"
 
+#include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
 
 static_assert((uint32)FDroneSimWorkshop::EAction::Keep == DS_WORKSHOP_KEEP && (uint32)FDroneSimWorkshop::EAction::Validate == DS_WORKSHOP_VALIDATE && (uint32)FDroneSimWorkshop::EAction::Stop == DS_WORKSHOP_STOP);
 // DS_WORKSHOP_SAME devient INDEX_NONE, et l'inverse, par simple conversion.
 static_assert((int32)DS_WORKSHOP_SAME == INDEX_NONE);
 static_assert(UE_ARRAY_COUNT(DsWorkshopView::parts) == FDroneSimWorkshop::Slots && UE_ARRAY_COUNT(DsWorkshopReport::endurance_s) == FDroneSimWorkshop::Times);
+
+static_assert(UE_ARRAY_COUNT(DsWorkshopView::shape_starts) == UE_ARRAY_COUNT(FDroneSimWorkshop::FView::Starts));
+
+static FDroneSimWorkshop::FShape WorkshopShape(const DsWorkshopShape& In)
+{
+	return { (int32)In.layout, { In.front_m, In.rear_m, In.battery_m, In.camera_deg } };
+}
+
+static FVector WorkshopPoint(const float* Metres)
+{
+	return DroneSim::ToUnreal({ Metres[0], Metres[1], Metres[2] });
+}
+
+FVector FDroneSimPiece::At(int32 Vertex) const
+{
+	return WorkshopPoint(Vertices.GetData() + 3 * Vertex);
+}
 
 static FString WorkshopText(const uint8* Text)
 {
@@ -25,6 +43,8 @@ static FDroneSimWorkshop::FReport WorkshopReport(const DsWorkshopReport& In)
 		Out.Endurance[i] = FVector2D(In.endurance_s[i][0], In.endurance_s[i][1]);
 	}
 	Out.Source = (int32)In.source;
+	Out.FrontShare = In.front_share;
+	Out.Agility = FVector2D(In.agility[0], In.agility[1]);
 	return Out;
 }
 
@@ -72,6 +92,14 @@ FDroneSimWorkshop::FView FDroneSimWorkshop::Read() const
 	{
 		Out.Parts[i] = (int32)View.parts[i];
 	}
+	Out.Shape = WorkshopShape(View.shape);
+	Out.Low = WorkshopShape(View.shape_low);
+	Out.High = WorkshopShape(View.shape_high);
+	for (int32 i = 0; i < UE_ARRAY_COUNT(Out.Starts); ++i)
+	{
+		Out.Starts[i] = WorkshopShape(View.shape_starts[i]);
+	}
+	Out.Origin = FVector2D(View.origin_agility[0], View.origin_agility[1]);
 	if (View.has_before)
 	{
 		Out.Before = WorkshopReport(View.before);
@@ -104,6 +132,7 @@ TArray<FDroneSimWorkshop::FDrone> FDroneSimWorkshop::Drones() const
 		New.bModel = One.model != 0;
 		New.bReady = One.ready != 0;
 		New.Check = (int32)One.check;
+		New.Shape = WorkshopShape(One.shape);
 	}
 	return Out;
 }
@@ -130,13 +159,40 @@ TArray<FDroneSimWorkshop::FPart> FDroneSimWorkshop::Parts(int32 Slot) const
 	return Out;
 }
 
-void FDroneSimWorkshop::Try(int32 Drone, const int32 (&Wanted)[Slots])
+void FDroneSimWorkshop::Try(int32 Drone, const int32 (&Wanted)[Slots], const FShape& Shape)
 {
 	const uint32 Ranks[Slots] = { (uint32)Wanted[0], (uint32)Wanted[1], (uint32)Wanted[2] };
-	DroneSim::Api()->workshop_try(Workshop, (uint32)Drone, &Ranks);
+	const DsWorkshopShape Form = { (uint32)Shape.Layout, 0, Shape.Sizes[0], Shape.Sizes[1], Shape.Sizes[2], Shape.Sizes[3] };
+	DroneSim::Api()->workshop_try(Workshop, (uint32)Drone, &Ranks, &Form);
+}
+
+TSharedPtr<const FDroneSimModel> FDroneSimWorkshop::Model(bool bKept) const
+{
+	DsWorkshopModel In;
+	if (DroneSim::Api()->workshop_model(Workshop, bKept, &In) != DS_OK || !In.count)
+	{
+		return {};
+	}
+	const TSharedRef<FDroneSimModel> Out = MakeShared<FDroneSimModel>();
+	Out->Cg = DroneSim::ToUnreal(In.cg_m);
+	for (const DsWorkshopPiece& One : MakeArrayView(In.pieces, In.count))
+	{
+		FDroneSimPiece& New = Out->Pieces.AddDefaulted_GetRef();
+		New.Slot = UTF8_TO_TCHAR(One.mesh.name);
+		New.Vertices.Append(One.mesh.vertices, 3 * One.mesh.vertex_count);
+		New.Triangles.Append(One.mesh.triangles, 3 * One.mesh.triangle_count);
+		New.Roles.Append(One.roles, One.mesh.triangle_count);
+		New.Apart = WorkshopPoint(One.apart_m);
+		New.Center = WorkshopPoint(One.center_m);
+		New.Axis = WorkshopPoint(One.axis).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		// La réflexion retourne le sens d'une rotation.
+		New.Spin = -One.spin;
+	}
+	return Out;
 }
 
 void FDroneSimWorkshop::Do(EAction Action)
 {
+	bWritten |= Action != EAction::Stop;
 	DroneSim::Api()->workshop_do(Workshop, (uint32)Action);
 }

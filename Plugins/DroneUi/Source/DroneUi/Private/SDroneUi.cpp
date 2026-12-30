@@ -6,10 +6,12 @@
 #include "DroneUiKeys.h"
 #include "DroneUiPad.h"
 #include "DroneUiScene.h"
+#include "DroneUiSlate.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Rendering/DrawElements.h"
+#include "SDroneUiDrone.h"
 #include "SDroneUiExtensions.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -23,23 +25,8 @@
 
 using namespace DroneUiStyle;
 
-static const FSlateBrush* White() { return FCoreStyle::Get().GetBrush("GenericWhiteBox"); }
-
-static void Convert(const FDroneUiMesh& Mesh, const FSlateRenderTransform& Transform, TArray<FSlateVertex>& OutVertices, TArray<SlateIndex>& OutIndexes, double Side = Unit)
-{
-	OutVertices.Reset(Mesh.Points.Num());
-	for (const FDroneUiMesh::FPoint& P : Mesh.Points)
-	{
-		OutVertices.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Transform, P.At * Side, FVector2f(0.5f, 0.5f), P.Color));
-	}
-	OutIndexes = TArray<SlateIndex>(Mesh.Indexes);
-}
-
-static void Draw(FSlateWindowElementList& Out, int32 Layer, const TArray<FSlateVertex>& InVertices, const TArray<SlateIndex>& InIndexes)
-{
-	const FSlateResourceHandle Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*White());
-	FSlateDrawElement::MakeCustomVerts(Out, Layer, Handle, InVertices, InIndexes, nullptr, 0, 0);
-}
+using DroneUiSlate::Convert;
+using DroneUiSlate::Draw;
 
 /** Relief, portiques et route. Le décor n'est recalculé que s'il change ; la route glisse vers le nouveau choix. */
 class SDroneUiScene : public SLeafWidget
@@ -76,7 +63,7 @@ public:
 		if (!Placed || !(*Placed == Transform))
 		{
 			Placed = Transform;
-			Convert(Scene.Mesh, Transform, Vertices, Indexes);
+			Convert(Scene.Mesh, Transform, Vertices, Indexes, Unit);
 		}
 		Draw(Out, Layer, Vertices, Indexes);
 
@@ -92,10 +79,7 @@ public:
 			}
 		}
 		Route.Line(Path, 0.4, Theme(Input->bNight, Input->bDistinct).Active);
-		TArray<FSlateVertex> RouteVertices;
-		TArray<SlateIndex> RouteIndexes;
-		Convert(Route, Transform, RouteVertices, RouteIndexes);
-		Draw(Out, Layer + 1, RouteVertices, RouteIndexes);
+		DroneUiSlate::DrawMesh(Out, Layer + 1, Route, Transform, Unit);
 		return Layer + 1;
 	}
 
@@ -148,10 +132,7 @@ public:
 		FDroneUiMesh Mesh;
 		Mesh.Pixel = 1 / (Side * Geometry.GetAccumulatedLayoutTransform().GetScale());
 		Drawn(Mesh);
-		TArray<FSlateVertex> Vertices;
-		TArray<SlateIndex> Indexes;
-		Convert(Mesh, Geometry.GetAccumulatedRenderTransform(), Vertices, Indexes, Side);
-		Draw(Out, Layer, Vertices, Indexes);
+		DroneUiSlate::DrawMesh(Out, Layer, Mesh, Geometry.GetAccumulatedRenderTransform(), Side);
 		return Layer;
 	}
 
@@ -373,7 +354,12 @@ TSharedRef<SWidget> SDroneUi::Craft(double Wide, double Tall) const
 	}
 	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
 	const double Side = FMath::Min(Wide / DroneUiPad::Width, 1.2);
-	Lines->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, PanelPadY)[SNew(SDroneUiPicture, FVector2D(DroneUiPad::Width, DroneUiPad::Height), Side, [&T, Meters = Model->Drone().Width](FDroneUiMesh& Mesh) { DroneUiPad::Craft(Mesh, T, Meters); })];
+	const FVector2D Size = FVector2D(DroneUiPad::Width, DroneUiPad::Height) * Side;
+	if (Drone)
+	{
+		Drone->Resize(Size);
+	}
+	Lines->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, PanelPadY)[Drone ? TSharedRef<SWidget>(Drone.ToSharedRef()) : SNew(SDroneUiPicture, Size / Side, Side, [&T, Meters = Model->Drone().Width](FDroneUiMesh& Mesh) { DroneUiPad::Craft(Mesh, T, Meters); })];
 	for (const FDroneUiModel::FPair& One : Sheet)
 	{
 		Lines->AddSlot().AutoHeight().Padding(0, 4)
@@ -384,6 +370,37 @@ TSharedRef<SWidget> SDroneUi::Craft(double Wide, double Tall) const
 		];
 	}
 	return SNew(SBox).MinDesiredHeight(Tall)[Panel(Lines)];
+}
+
+TSharedRef<SWidget> SDroneUi::Shop(double Wide, double Tall) const
+{
+	const FDroneUiTheme& T = Colors();
+	const FString Message = Model->Effect(), Figures = Model->ShopFigures();
+	// Un refus long, en grands textes, prend sa place sur le dessin, jamais plus de deux tiers.
+	auto Lines = [&](const FString& Long, double Size)
+	{
+		int32 Out = 0;
+		TArray<FString> Parts;
+		Long.ParseIntoArrayLines(Parts);
+		for (const FString& One : Parts)
+		{
+			Out += FMath::CeilToInt32(1.1 * Measure(One, Size, false) / Wide);
+		}
+		return Out;
+	};
+	double Size = BodyText;
+	while (Size * Settings.TextScale > BodyText && (Lines(Message, Size) + Lines(Figures, Size)) * 1.3 * Size * Settings.TextScale > 0.62 * Tall)
+	{
+		Size -= 1;
+	}
+	Drone->Resize(FVector2D(Wide, 100));
+	return SNew(SBox).HeightOverride(Tall)
+	[
+		Panel(SNew(SVerticalBox)
+			+ SVerticalBox::Slot()[Drone.ToSharedRef()]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, PanelPadY, 0, 0)[Text(Figures, Size, T.Ink, true, Wide)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, PanelPadY, 0, 0)[Text(Message, Size, T.Ink, false, Wide)])
+	];
 }
 
 TSharedRef<SWidget> SDroneUi::Help()
@@ -466,7 +483,17 @@ void SDroneUi::Rebuild()
 	const double RowY = (Top + Selected * RowHeight + (bGo ? GoRow : RowHeight) / 2) / Unit;
 
 	// Ton drone : son dessin et sa fiche. Commandes : ce que lit le jeu.
-	const bool bCraft = Model->Screen() == EDroneUiScreen::Hangar, bBeside = bCraft || (Model->Screen() == EDroneUiScreen::Controls && Model->Controls().Device());
+	const bool bCraft = Model->Screen() == EDroneUiScreen::Hangar, bShop = Model->Screen() == EDroneUiScreen::Workshop, bBeside = bCraft || bShop || (Model->Screen() == EDroneUiScreen::Controls && Model->Controls().Device());
+	if (const TSharedPtr<const FDroneSimModel> Drawing = Model->Drawing(bCraft); Drawing || bShop)
+	{
+		Drone = Drone ? Drone : SNew(SDroneUiDrone);
+		Drone->Show(Drawing ? Drawing : Model->Drawing(true), Model->Drawing(true), Model->ChosenPieces(), T, Settings.bReducedMotion);
+	}
+	else
+	{
+		// Sa petite scène ne sert plus.
+		Drone.Reset();
+	}
 	const double HeadBottom = Settings.TextScale > 1 ? (HeadTop + (TitleText + BodyText * Settings.TextScale) * 1.25) / Unit : 0;
 	const FDroneUiScene& Layout = Scene->Show({ Model->Screen(), Model->Prefs().bNight, FMath::Max(1, Rows.Num()), Selected, bHome ? FDroneUiMap() : Model->Map(), bHome ? 0 : Model->Weather().Wind, MenuRight, RowY, HeadBottom, Options[EDroneUiOption::Colors] == 1, bBeside ? MenuRight + PanelGap / Unit : 0 }, bSameScreen && !Settings.bReducedMotion);
 
@@ -494,7 +521,7 @@ void SDroneUi::Rebuild()
 	if (bBeside)
 	{
 		const double Left = Margin + Wide + PanelGap;
-		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[bCraft ? Craft(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight) : Pilot(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight)];
+		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[bShop ? Shop(Width - Margin - Left - 2 * PanelPadX, Height - HelpHeight - Top - PanelGap) : bCraft ? Craft(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight) : Pilot(Width - Margin - Left - 2 * PanelPadX, Rows.Num() * RowHeight)];
 	}
 	else if (Model->Screen() == EDroneUiScreen::Home)
 	{
@@ -563,7 +590,7 @@ void SDroneUi::Rebuild()
 	}
 	else if (const FString Message = Model->Effect(); !Message.IsEmpty())
 	{
-		// Atelier : à droite des lignes, où un refus long a toute la hauteur.
+		// Détails de l'atelier : à droite des lignes, où un refus long a toute la hauteur.
 		const double Left = Margin + Wide + PanelGap;
 		Stage->AddSlot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(Left, Top, 0, 0)[Panel(Text(Message, BodyText, T.Ink, false, Width - Margin - Left - 2 * PanelPadX))];
 	}
@@ -609,6 +636,10 @@ void SDroneUi::Tick(const FGeometry&, const double Now, const float)
 		PadStick = FVector2D::ZeroVector;
 	}
 	Model->PadStick(PadStick, Now);
+	if (Drone)
+	{
+		Drone->Turn(Model->Screen() == EDroneUiScreen::Workshop ? PadStick.X : 0);
+	}
 	if (Shown != Model->Revision())
 	{
 		Rebuild();
@@ -631,6 +662,14 @@ FReply SDroneUi::OnKeyDown(const FGeometry&, const FKeyEvent& Event)
 	const FKey Key = Event.GetKey();
 	if (Key == EKeys::Gamepad_Special_Right && Model->CancelWizard())
 	{
+		return FReply::Handled();
+	}
+	if (Drone && Model->Screen() == EDroneUiScreen::Workshop && (Key == EKeys::E || (Key == EKeys::Gamepad_FaceButton_Top && Model->UsesPad())))
+	{
+		if (!Event.IsRepeat())
+		{
+			Drone->Burst();
+		}
 		return FReply::Handled();
 	}
 	const TOptional<EDroneUiAction> Action = DroneUiKeyAction(Key);

@@ -4,7 +4,7 @@ use crate::built::{Built, FAILURE, FailedFlight, PROOF, Validation, own, same_fi
 use crate::catalog::{Catalog, model};
 use crate::flight::{Files, Flight, Problem, flight};
 use doc_store::{Note, Store};
-use drone_calc::{mass, misc, part_mass, seat};
+use drone_calc::{mass, misc, mounted_mass, seat};
 use drone_params::DroneParams;
 use drone_spec::{Assembly, PartId, Placed, Quantity, Sheet, Src, check_id};
 use serde::{Deserialize, Serialize};
@@ -220,7 +220,11 @@ fn is_version(text: &str) -> bool {
 }
 
 /// Applique tous les changements, ou aucun.
-fn changed(mut sheet: Sheet, changes: &[Change], catalog: &Catalog) -> Result<Sheet, Refusal> {
+pub(crate) fn changed(
+    mut sheet: Sheet,
+    changes: &[Change],
+    catalog: &Catalog,
+) -> Result<Sheet, Refusal> {
     for (k, change) in changes.iter().enumerate() {
         let bad = |message: String| Refusal::coded("INVALID_OP", &format!("changes[{k}]"), message);
         let slot = &change.slot;
@@ -309,6 +313,9 @@ pub struct Report {
     /// La même raison, si une autre pièce la corrige.
     #[serde(skip)]
     pub blocked: Option<Problem>,
+    /// Le montage lui-même : le dessin en vient.
+    #[serde(skip)]
+    pub assembly: Assembly,
 }
 
 #[derive(Serialize)]
@@ -792,7 +799,7 @@ impl Workspace {
             parts.push(Line {
                 slot: placed.slot.clone(),
                 part: part.id.to_string(),
-                mass_kg: part_mass(part)?,
+                mass_kg: mounted_mass(&a, part)?,
             });
         }
         let hash = hex(&a.hash());
@@ -830,6 +837,7 @@ impl Workspace {
             flight,
             no_flight,
             blocked,
+            assembly: a,
         };
         if self
             .built

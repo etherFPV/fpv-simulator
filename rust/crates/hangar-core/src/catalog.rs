@@ -11,7 +11,7 @@ macro_rules! public {
     };
 }
 
-const PARTS: [(&str, &str); 16] = public![
+const PARTS: [(&str, &str); 17] = public![
     "generic-battery-1100.toml",
     "generic-battery-1480.toml",
     "generic-battery-2200.toml",
@@ -19,6 +19,7 @@ const PARTS: [(&str, &str); 16] = public![
     "generic-camera.toml",
     "generic-esc.toml",
     "generic-fc.toml",
+    "generic-frame-arms.toml",
     "generic-frame.toml",
     "generic-motor-1700.toml",
     "generic-motor-2000.toml",

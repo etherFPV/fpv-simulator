@@ -470,7 +470,7 @@ void FDroneUiModel::TickHold(double Now)
 		{
 			Backend->TunerDo(Row == RepairRow ? EDroneUiTunerAction::Repair : EDroneUiTunerAction::Reset);
 		}
-		else if (Current == EDroneUiScreen::Workshop)
+		else if (Current == EDroneUiScreen::Details)
 		{
 			TakeDrone(ShopModel());
 			SyncShop();

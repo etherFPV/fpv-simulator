@@ -13,6 +13,8 @@ struct FDroneUiTheme
 	FColor Relief[5];
 	/** Opacité des lignes du relief. */
 	double Lift;
+	/** Matières d'un drone, dans l'ordre de `DS_ROLE_*` : carbone, métal, cuivre, hélices, carte, puce, batterie, lentille. */
+	FColor Roles[8];
 };
 
 struct FDroneUiSettings

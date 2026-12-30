@@ -239,6 +239,7 @@ dependencies = [
  "blake3",
  "content-id",
  "drone-bf-link",
+ "drone-calc",
  "drone-core",
  "drone-course",
  "drone-install",
@@ -248,6 +249,7 @@ dependencies = [
  "drone-radio",
  "drone-rules",
  "drone-runtime",
+ "drone-shape",
  "drone-spec",
  "dscol",
  "glam",
@@ -457,6 +459,18 @@ dependencies = [
  "toml",
  "triple_buffer",
  "weather",
+]
+
+[[package]]
+name = "drone-shape"
+version = "0.1.0"
+dependencies = [
+ "content-id",
+ "drone-calc",
+ "drone-spec",
+ "hangar-core",
+ "rand_chacha",
+ "spade",
 ]
 
 [[package]]

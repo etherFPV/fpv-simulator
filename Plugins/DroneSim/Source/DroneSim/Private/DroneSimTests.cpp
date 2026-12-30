@@ -11,9 +11,12 @@
 #include "DroneSimBench.h"
 #include "DroneSimConvert.h"
 #include "DroneSimLibrary.h"
+#include "DroneSimMesh.h"
+#include "DroneSimStage.h"
 #include "DroneSimSubsystem.h"
 #include "DroneSimTexts.h"
 #include "DroneSimTuner.h"
+#include "DroneSimWorkshop.h"
 #include "DroneSound.h"
 #include "DroneWeather.h"
 #include "Async/Async.h"
@@ -25,7 +28,9 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeExit.h"
 
 #include "Engine/DirectionalLight.h"
 #include "Engine/Engine.h"
@@ -111,6 +116,132 @@ bool FDroneSimSurfaceTest::RunTest(const FString&)
 	}
 	const FVector2f Floor = DroneSim::FSurfaceAxes(FVector(0.1, 0, 0.99)).At(FVector(100, 200, 50));
 	TestEqual(TEXT("sol"), Floor, FVector2f(1, 2));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDroneSimPiecesTest, "DroneSim.Pieces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+/** Le drone dessiné est celui de la fiche : même place, même taille, avant et gauche non inversés, aucune face retournée. */
+bool FDroneSimPiecesTest::RunTest(const FString&)
+{
+	const FString Folder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("drone-pieces-"), TEXT(""));
+	IFileManager::Get().MakeDirectory(*Folder, true);
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Folder, false, true); };
+	FString Error;
+	const TUniquePtr<FDroneSimWorkshop> Shop = FDroneSimWorkshop::Open(Folder, TEXT("absent"), TEXT("absent"), TEXT("absent"), Error);
+	if (!TestTrue(Error, Shop.IsValid()))
+	{
+		return false;
+	}
+	auto Idle = [&]
+	{
+		for (int32 i = 0; i < 5000 && Shop->Read().bBusy; ++i)
+		{
+			FPlatformProcess::Sleep(0.002f);
+		}
+		return !Shop->Read().bBusy;
+	};
+	const int32 Same[] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+	TestTrue(TEXT("lu"), Idle());
+	FDroneSimWorkshop::FShape Shape = Shop->Drones()[0].Shape;
+	Shape.Sizes[0] = 0.12;
+	Shop->Try(0, Same, Shape);
+	TestTrue(TEXT("calculé"), Idle());
+	const FDroneSimWorkshop::FView View = Shop->Read();
+	const TSharedPtr<const FDroneSimModel> Kept = Shop->Model(true), Draft = Shop->Model(false);
+	if (!TestTrue(TEXT("les deux dessins"), Kept && Draft && View.After && View.After->FrontShare > 0 && View.After->Agility.X > 0))
+	{
+		return false;
+	}
+	auto Find = [](const FDroneSimModel& Model, const TCHAR* Slot) { return Model.Pieces.FindByPredicate([&](const FDroneSimPiece& One) { return One.Slot == Slot; }); };
+	// 110,3 puis 120 mm du centre, à 45° : devant est x, la gauche est -y dans Unreal.
+	for (const auto& [Model, Side] : { TPair<const FDroneSimModel*, double>(Kept.Get(), 7.8), { Draft.Get(), 8.485 } })
+	{
+		const FDroneSimPiece* Prop = Find(*Model, TEXT("prop.front_left"));
+		if (!TestNotNull(TEXT("hélice avant gauche"), Prop))
+		{
+			return false;
+		}
+		TestTrue(TEXT("à sa place : ") + Prop->Center.ToString(), FMath::IsNearlyEqual(Prop->Center.X, Side, 0.02) && FMath::IsNearlyEqual(Prop->Center.Y, -Side, 0.02));
+		// Betaflight : le moteur avant gauche tourne dans le sens horaire, vu de dessus. Devant part donc à droite.
+		const FVector After = FQuat(Prop->Axis, 0.1 * Prop->Spin).RotateVector(FVector::ForwardVector);
+		TestTrue(TEXT("sens de l'hélice"), Prop->Spin != 0 && After.Y > 0.05);
+		FBox Box(ForceInit);
+		for (int32 i = 0; i < Prop->Num(); ++i)
+		{
+			Box += Prop->At(i) - Prop->Center;
+		}
+		TestTrue(TEXT("taille d'une hélice de 5 pouces ") + Box.ToString(), Box.GetSize().GetMax() > 10.5 && Box.GetSize().GetMax() < 12.8);
+	}
+	// Volume compté sur les triangles affichés, même signe que le cube du moteur : les faces regardent dehors.
+	auto Volume = [](const UStaticMesh& Mesh)
+	{
+		const FStaticMeshLODResources& Drawn = Mesh.GetRenderData()->LODResources[0];
+		const FIndexArrayView Order = Drawn.IndexBuffer.GetArrayView();
+		double Out = 0;
+		for (int32 i = 0; i + 2 < Order.Num(); i += 3)
+		{
+			const FVector A(Drawn.VertexBuffers.PositionVertexBuffer.VertexPosition(Order[i])), B(Drawn.VertexBuffers.PositionVertexBuffer.VertexPosition(Order[i + 1])), C(Drawn.VertexBuffers.PositionVertexBuffer.VertexPosition(Order[i + 2]));
+			Out += A.Dot(B ^ C) / 6;
+		}
+		return Out;
+	};
+	const double Cube = Volume(*LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	TestEqual(TEXT("cube du moteur, 1 m"), FMath::Abs(Cube), 1e6, 1.0);
+	for (const FDroneSimPiece& Piece : Draft->Pieces)
+	{
+		const UStaticMesh* Asset = DroneSim::AssetOf(Piece);
+		const double Own = Volume(*Asset);
+		TestTrue(FString::Printf(TEXT("%s : faces vers le dehors, %.3f cm3"), *Piece.Slot, Own), Own * Cube > 0);
+		TSet<uint32> Roles(Piece.Roles);
+		TestEqual(Piece.Slot + TEXT(" : une section par matière"), Asset->GetStaticMaterials().Num(), Roles.Num());
+	}
+	// Vu de derrière, la gauche du drone est à gauche de l'image, et le haut en haut.
+	const FVector2D Size(800, 600);
+	const TArray<FVector2D> Seen = FDroneSimStage::Project({ 180 }, { FVector::ZeroVector, FVector(0, -5, 0), FVector(0, 0, 5) }, Size);
+	TestTrue(TEXT("centre"), Seen[0].Equals(Size / 2, 1e-6));
+	TestTrue(TEXT("gauche"), Seen[1].X < Seen[0].X - 20);
+	TestTrue(TEXT("haut"), Seen[2].Y < Seen[0].Y - 20);
+
+	// Bras avant allongés : leurs deux hélices et leurs deux axes se tracent, rien d'autre.
+	int32 Axes = 0, Rings = 0;
+	const TArray<TArray<FVector>> Traced = FDroneSimStage::Moved(*Kept, *Draft);
+	for (const TArray<FVector>& Line : Traced)
+	{
+		(Line.Num() == 2 ? Axes : Rings) += 1;
+	}
+	TestTrue(FString::Printf(TEXT("forme d'origine : %d axes, %d cercles"), Axes, Rings), Axes == 2 && Rings == 2);
+	TestEqual(TEXT("rien de changé, rien de tracé"), FDroneSimStage::Moved(*Kept, *Kept).Num(), 0);
+
+	// Assemblé ou éclaté, le drone entier tient dans l'image, à tout angle et dans un panneau large ou étroit ; il la remplit.
+	for (const FVector2D& Panel : { FVector2D(980, 560), FVector2D(400, 600) })
+	{
+		for (int32 Apart = 0; Apart < 2; ++Apart)
+		{
+			FDroneSimStage::FView Eye;
+			Eye.Apart = Apart;
+			Eye.Rooms[Apart].Reset();
+			FDroneSimStage::Fit(Eye.Rooms[Apart], *Draft, Apart);
+			double Most = 0;
+			for (Eye.Yaw = 0; Eye.Yaw < 360; Eye.Yaw += 15)
+			{
+				for (const FDroneSimPiece& Piece : Draft->Pieces)
+				{
+					TArray<FVector> Points;
+					for (int32 i = 0; i < Piece.Num(); ++i)
+					{
+						Points.Add(Piece.At(i) + Apart * Piece.Apart);
+					}
+					for (const FVector2D& At : FDroneSimStage::Project(Eye, Points, Panel))
+					{
+						Most = FMath::Max(Most, (2 * At / Panel - FVector2D(1, 1)).GetAbsMax());
+					}
+				}
+			}
+			TestTrue(FString::Printf(TEXT("cadré, éclaté %d, panneau %.0f : %.2f"), Apart, Panel.X, Most), Most < 1 && Most > 0.8);
+		}
+	}
 	return true;
 }
 

@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define DS_API_VERSION 39
+#define DS_API_VERSION 40
 
 #define DS_OK 0
 
@@ -1379,6 +1379,50 @@
 #define DS_SOURCE_COMPUTED 2
 
 /*
+ Les quatre moteurs en carré.
+ */
+#define DS_LAYOUT_X 0
+
+/*
+ Plus long que large.
+ */
+#define DS_LAYOUT_STRETCHED_X 1
+
+/*
+ Bras avant écartés, hors de la vue de la caméra.
+ */
+#define DS_LAYOUT_DEAD_CAT 2
+
+/*
+ Moteurs posés autrement : seule une autre disposition les déplace. Ne se demande pas.
+ */
+#define DS_LAYOUT_OTHER 3
+
+/*
+ Châssis sans mesures de bras : ses moteurs ne bougent pas. Ne se demande pas.
+ */
+#define DS_LAYOUT_FIXED 4
+
+/*
+ Matière d'un triangle : le thème choisit la couleur.
+ */
+#define DS_ROLE_CARBON 0
+
+#define DS_ROLE_METAL 1
+
+#define DS_ROLE_COPPER 2
+
+#define DS_ROLE_PLASTIC 3
+
+#define DS_ROLE_BOARD 4
+
+#define DS_ROLE_CHIP 5
+
+#define DS_ROLE_WRAP 6
+
+#define DS_ROLE_LENS 7
+
+/*
  Base et extensions ouvertes. Ne change plus ensuite.
  */
 typedef struct DsCatalog DsCatalog;
@@ -2518,6 +2562,15 @@ typedef struct DsWorkshopReport {
    `DS_SOURCE_*`, pour toutes ces valeurs.
    */
   uint32_t source;
+  /*
+   Part du poids que portent les moteurs avant, en stationnaire.
+   */
+  double front_share;
+  /*
+   Accélération en roulis puis en tangage, en rad/s² : moteurs d'un côté à fond, de l'autre
+   arrêtés. À comparer entre deux montages.
+   */
+  double agility[2];
 } DsWorkshopReport;
 
 /*
@@ -2540,6 +2593,22 @@ typedef struct DsWorkshopFinding {
   uint32_t try_slot;
   uint32_t try_part;
 } DsWorkshopFinding;
+
+/*
+ Forme d'un drone. Longueurs en m, du centre du châssis à l'axe du moteur ; batterie vers l'avant
+ depuis ce centre ; caméra en degrés vers le haut.
+ */
+typedef struct DsWorkshopShape {
+  /*
+   `DS_LAYOUT_*`
+   */
+  uint32_t layout;
+  uint32_t reserved;
+  double front_m;
+  double rear_m;
+  double battery_m;
+  double camera_deg;
+} DsWorkshopShape;
 
 /*
  Le brouillon et la dernière demande.
@@ -2590,6 +2659,20 @@ typedef struct DsWorkshopView {
   struct DsWorkshopReport before;
   struct DsWorkshopReport after;
   struct DsWorkshopFinding findings[16];
+  /*
+   Forme demandée, puis bornes de chaque mesure.
+   */
+  struct DsWorkshopShape shape;
+  struct DsWorkshopShape shape_low;
+  struct DsWorkshopShape shape_high;
+  /*
+   Point de départ de chaque disposition, `DS_LAYOUT_X` d'abord ; la caméra ne change pas.
+   */
+  struct DsWorkshopShape shape_starts[3];
+  /*
+   Vivacité (`agility`) du drone livré dont celui-ci vient ; 0 : inconnue.
+   */
+  double origin_agility[2];
 } DsWorkshopView;
 
 /*
@@ -2620,6 +2703,7 @@ typedef struct DsWorkshopDrone {
    `DS_CHECK_*`
    */
   uint32_t check;
+  struct DsWorkshopShape shape;
 } DsWorkshopDrone;
 
 typedef struct DsWorkshopPart {
@@ -2635,6 +2719,48 @@ typedef struct DsWorkshopPart {
    */
   double values[3];
 } DsWorkshopPart;
+
+/*
+ Morceau du dessin, déjà posé et tourné, en repère FLU du drone.
+ */
+typedef struct DsWorkshopPiece {
+  /*
+   `name` : emplacement de la fiche, comme `motor.front_left`, ou `arm.front_left`. Un
+   emplacement a parfois plusieurs morceaux. `material` ne sert pas.
+   */
+  struct DsMesh mesh;
+  /*
+   Un `DS_ROLE_*` par triangle.
+   */
+  const uint32_t *roles;
+  /*
+   Déplacement en vue éclatée.
+   */
+  float apart_m[3];
+  /*
+   Hélice : un point de l'axe, et sa direction vers le haut.
+   */
+  float center_m[3];
+  float axis[3];
+  /*
+   1 : sens direct autour de `axis` ; -1 : sens inverse ; 0 : ne tourne pas.
+   */
+  int32_t spin;
+  /*
+   1 : dessiné, mais absent des fiches.
+   */
+  uint32_t uncounted;
+} DsWorkshopPiece;
+
+typedef struct DsWorkshopModel {
+  const struct DsWorkshopPiece *pieces;
+  /*
+   0 : montage illisible, rien à dessiner.
+   */
+  uint32_t count;
+  uint32_t reserved;
+  double cg_m[3];
+} DsWorkshopModel;
 
 typedef struct DsDuelSeat {
   /*
@@ -3283,9 +3409,18 @@ typedef struct DsApi {
                            uint32_t index,
                            struct DsWorkshopPart *out);
   /*
-   Essai à blanc de ces trois pièces sur ce drone : devient le brouillon, rien n'est écrit.
+   Essai à blanc de ces trois pièces et de cette forme sur ce drone : devient le brouillon, rien
+   n'est écrit. `shape` NULL : la forme que le drone a déjà. `DS_ERROR_ARGUMENT` hors des bornes.
    */
-  int32_t (*workshop_try)(struct DsWorkshop *w, uint32_t drone, const uint32_t (*parts)[3]);
+  int32_t (*workshop_try)(struct DsWorkshop *w,
+                          uint32_t drone,
+                          const uint32_t (*parts)[3],
+                          const struct DsWorkshopShape *shape);
+  /*
+   Dessin du brouillon, ou du drone tel qu'il est gardé si `kept` vaut 1. `DS_ERROR_STATE`
+   pendant une demande. Valable jusqu'à la demande suivante, ou la fermeture.
+   */
+  int32_t (*workshop_model)(const struct DsWorkshop *w, uint32_t kept, struct DsWorkshopModel *out);
   /*
    `DS_WORKSHOP_KEEP`, `VALIDATE` ou `STOP`. La suite se lit dans `workshop_view`.
    */

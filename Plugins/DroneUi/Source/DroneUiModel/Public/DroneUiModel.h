@@ -110,6 +110,12 @@ public:
 	FString Effect() const;
 	/** Écran Commandes : appareil lu, et ce que règle la ligne choisie : voie de 0 à 3, FDroneUiControls::Both ou INDEX_NONE. */
 	const FDroneUiControls& Controls() const { return Live; }
+	/** Drone à dessiner, gardé ou brouillon ; nul sans fiches de pièces, ou pas encore lu. */
+	TSharedPtr<const FDroneSimModel> Drawing(bool bKept) const;
+	/** Débuts des emplacements que règle la ligne choisie, comme « motor. ». */
+	TArray<FString> ChosenPieces() const;
+	/** Atelier, sous le dessin : avis, répartition du poids et vivacité par rapport au drone gardé. */
+	FString ShopFigures() const;
 	FString Say(const TCHAR* Key) const { return Texts.Get(Key); }
 	int32 ControlsFocus() const;
 	/** Avant le vol : classement et record, refus, ou chargement. */
@@ -187,6 +193,11 @@ private:
 	/** Atelier et ses détails : DroneUiWorkshopScreens.cpp. */
 	bool IsShop() const { return Current >= EDroneUiScreen::Workshop; }
 	int32 ShopCount() const;
+	/** Ce que règle une ligne, selon l'onglet. */
+	int32 ShopRow(int32 Row) const;
+	/** Valeurs proposées, dans l'ordre. */
+	TArray<double> SizeValues(EDroneUiSize Size) const;
+	FString SizeText(EDroneUiSize Size, double Value) const;
 	TArray<FString> ShopOptions(int32 Row) const;
 	int32 ShopRank(int32 Row) const;
 	void SetShopRank(int32 Row, int32 Rank);
@@ -198,7 +209,7 @@ private:
 	void ShopBack();
 	void KeepShop(bool bKeep);
 	void SyncShop();
-	/** Une pièce n'est plus celle du drone gardé. */
+	/** Une pièce ou la forme n'est plus celle du drone gardé. */
 	bool IsShopDraft() const;
 	/** Le montage affiché n'est pas encore calculé. */
 	bool IsShopLate() const { return bShopAsk || (Shop.bBusy && !Shop.bFlying); }
@@ -356,6 +367,8 @@ private:
 	bool bShop = false, bShopAsk = false, bShopOpened = false;
 	FDroneUiWorkshop Shop;
 	FDroneUiDraft Drawn, BeforeDrawn;
+	/** Onglet Forme ; sinon, onglet Pièces. */
+	bool bShapeTab = false, bBeforeTab = false;
 	/** Refus ou avertissement montré dans les détails. */
 	int32 ShopFinding = 0;
 	/** Demande dont le résultat est à dire ; `bShopCopy` : elle fait une copie d'un modèle. */

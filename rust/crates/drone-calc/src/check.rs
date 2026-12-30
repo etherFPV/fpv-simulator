@@ -66,12 +66,7 @@ pub fn check(a: &Assembly, p: &Physics, air: &Air, parts: &[Part]) -> Result<Fin
 }
 
 fn piece(placed: &Placed, part: &Part) -> Piece {
-    Piece {
-        mass_kg: 0.0,
-        shape: part.shape,
-        pos_m: placed.pos_m,
-        rot_deg: placed.rot_deg,
-    }
+    Piece::new(placed, part, 0.0)
 }
 
 /// Pose `new` à la place de `old` : une batterie garde sa face contre le châssis, sinon une plus
@@ -90,7 +85,7 @@ pub fn seat(placed: &mut Placed, old: &Part, new: &Part) {
 /// Ces deux pièces ne peuvent pas occuper la même place. Les hélices ont leurs contrôles.
 fn solid(frame: &Part, one: &Part, two: &Part) -> bool {
     let inside = |kind| match kind {
-        // La forme du châssis enveloppe ses bras et l'électronique.
+        // Le corps du châssis enveloppe l'électronique.
         Kind::Battery | Kind::Payload => param(frame, "ducted").map_or(0.0, |q| q.v) == 0.0,
         _ => false,
     };

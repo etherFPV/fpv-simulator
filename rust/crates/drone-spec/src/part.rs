@@ -57,6 +57,14 @@ impl Kind {
             (_, "mass_kg") => (1e-5, 20.0),
             // 0 ou 1 : hélices entourées d'un anneau.
             (Self::Frame, "ducted") => (0.0, 1.0),
+            // Bras, de son attache sur le corps à la platine du moteur : tous ces champs, ou aucun.
+            (Self::Frame, "arm_width_m") => (1e-3, 0.1),
+            (Self::Frame, "arm_thickness_m") => (5e-4, 0.05),
+            // Barre seule, sans la platine.
+            (Self::Frame, "arm_kg_m") => (1e-3, 5.0),
+            // Attache, depuis le centre du corps : vers l'avant ou l'arrière, puis de côté.
+            (Self::Frame, "arm_root_x_m" | "arm_root_y_m") => (0.0, 1.0),
+            (Self::Frame, "arm_plate_radius_m") => (1e-3, 0.1),
             // Diamètre du cercle des vis du moteur.
             (Self::Frame | Self::Motor, "mount_mm") => (1.0, 100.0),
             (Self::Motor | Self::Esc | Self::Battery, "i_max_a") => (0.1, 1000.0),
@@ -265,6 +273,20 @@ impl Part {
             params.insert(key, v);
         }
 
+        const ARM: [&str; 6] = [
+            "arm_width_m",
+            "arm_thickness_m",
+            "arm_kg_m",
+            "arm_root_x_m",
+            "arm_root_y_m",
+            "arm_plate_radius_m",
+        ];
+        let absent = ARM.iter().find(|k| !params.contains_key(**k));
+        if let Some(absent) = absent.filter(|_| ARM.iter().any(|k| params.contains_key(*k))) {
+            let reason = "absent : un bras demande tous ses champs, « arm_… »";
+            return Err(bad(&format!("params.{absent}"), reason.into()));
+        }
+
         let shape: Shape = read(f.shape).map_err(|e| bad("shape", e))?;
         let sizes = match shape {
             Shape::Box { size_m } => size_m.to_vec(),
@@ -272,6 +294,16 @@ impl Part {
         };
         if !sizes.iter().all(|s| (1e-4..=2.0).contains(s)) {
             return Err(bad("shape", "dimension hors de [0,0001 ; 2] m".into()));
+        }
+        if let (Some(x), Some(y)) = (params.get("arm_root_x_m"), params.get("arm_root_y_m")) {
+            let held = match shape {
+                Shape::Box { size_m } => x.v <= size_m[0] / 2.0 && y.v <= size_m[1] / 2.0,
+                Shape::Cylinder { radius_m, .. } => x.v.hypot(y.v) <= radius_m,
+            };
+            if !held {
+                let reason = "attache du bras hors du corps du châssis";
+                return Err(bad("params.arm_root_x_m, arm_root_y_m", reason.into()));
+            }
         }
 
         let mut bench = vec![];

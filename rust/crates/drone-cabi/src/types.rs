@@ -4,7 +4,7 @@
 
 use std::ffi::c_char;
 
-pub const DS_API_VERSION: u32 = 39;
+pub const DS_API_VERSION: u32 = 40;
 
 pub const DS_OK: i32 = 0;
 /// Pointeur nul, place inconnue ou valeur hors limites.
@@ -1504,6 +1504,76 @@ pub struct DsWorkshopReport {
     pub cells: u32,
     /// `DS_SOURCE_*`, pour toutes ces valeurs.
     pub source: u32,
+    /// Part du poids que portent les moteurs avant, en stationnaire.
+    pub front_share: f64,
+    /// Accélération en roulis puis en tangage, en rad/s² : moteurs d'un côté à fond, de l'autre
+    /// arrêtés. À comparer entre deux montages.
+    pub agility: [f64; 2],
+}
+
+/// Les quatre moteurs en carré.
+pub const DS_LAYOUT_X: u32 = 0;
+/// Plus long que large.
+pub const DS_LAYOUT_STRETCHED_X: u32 = 1;
+/// Bras avant écartés, hors de la vue de la caméra.
+pub const DS_LAYOUT_DEAD_CAT: u32 = 2;
+/// Moteurs posés autrement : seule une autre disposition les déplace. Ne se demande pas.
+pub const DS_LAYOUT_OTHER: u32 = 3;
+/// Châssis sans mesures de bras : ses moteurs ne bougent pas. Ne se demande pas.
+pub const DS_LAYOUT_FIXED: u32 = 4;
+
+/// Forme d'un drone. Longueurs en m, du centre du châssis à l'axe du moteur ; batterie vers l'avant
+/// depuis ce centre ; caméra en degrés vers le haut.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DsWorkshopShape {
+    /// `DS_LAYOUT_*`
+    pub layout: u32,
+    pub reserved: u32,
+    pub front_m: f64,
+    pub rear_m: f64,
+    pub battery_m: f64,
+    pub camera_deg: f64,
+}
+
+/// Matière d'un triangle : le thème choisit la couleur.
+pub const DS_ROLE_CARBON: u32 = 0;
+pub const DS_ROLE_METAL: u32 = 1;
+pub const DS_ROLE_COPPER: u32 = 2;
+pub const DS_ROLE_PLASTIC: u32 = 3;
+pub const DS_ROLE_BOARD: u32 = 4;
+pub const DS_ROLE_CHIP: u32 = 5;
+pub const DS_ROLE_WRAP: u32 = 6;
+pub const DS_ROLE_LENS: u32 = 7;
+
+/// Morceau du dessin, déjà posé et tourné, en repère FLU du drone.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorkshopPiece {
+    /// `name` : emplacement de la fiche, comme `motor.front_left`, ou `arm.front_left`. Un
+    /// emplacement a parfois plusieurs morceaux. `material` ne sert pas.
+    pub mesh: DsMesh,
+    /// Un `DS_ROLE_*` par triangle.
+    pub roles: *const u32,
+    /// Déplacement en vue éclatée.
+    pub apart_m: [f32; 3],
+    /// Hélice : un point de l'axe, et sa direction vers le haut.
+    pub center_m: [f32; 3],
+    pub axis: [f32; 3],
+    /// 1 : sens direct autour de `axis` ; -1 : sens inverse ; 0 : ne tourne pas.
+    pub spin: i32,
+    /// 1 : dessiné, mais absent des fiches.
+    pub uncounted: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct DsWorkshopModel {
+    pub pieces: *const DsWorkshopPiece,
+    /// 0 : montage illisible, rien à dessiner.
+    pub count: u32,
+    pub reserved: u32,
+    pub cg_m: [f64; 3],
 }
 
 /// Une raison par genre. Les refus d'abord, puis les avertissements.
@@ -1537,6 +1607,7 @@ pub struct DsWorkshopDrone {
     pub ready: u32,
     /// `DS_CHECK_*`
     pub check: u32,
+    pub shape: DsWorkshopShape,
 }
 
 #[repr(C)]
@@ -1582,6 +1653,14 @@ pub struct DsWorkshopView {
     pub before: DsWorkshopReport,
     pub after: DsWorkshopReport,
     pub findings: [DsWorkshopFinding; 16],
+    /// Forme demandée, puis bornes de chaque mesure.
+    pub shape: DsWorkshopShape,
+    pub shape_low: DsWorkshopShape,
+    pub shape_high: DsWorkshopShape,
+    /// Point de départ de chaque disposition, `DS_LAYOUT_X` d'abord ; la caméra ne change pas.
+    pub shape_starts: [DsWorkshopShape; 3],
+    /// Vivacité (`agility`) du drone livré dont celui-ci vient ; 0 : inconnue.
+    pub origin_agility: [f64; 2],
 }
 
 const _: () = {
@@ -1590,11 +1669,14 @@ const _: () = {
     assert!(size_of::<DsExtensionsView>() == 16);
     assert!(size_of::<DsTuning>() == 80);
     assert!(size_of::<DsVehicle>() == 72);
-    assert!(size_of::<DsWorkshopReport>() == 112);
+    assert!(size_of::<DsWorkshopReport>() == 136);
+    assert!(size_of::<DsWorkshopShape>() == 40);
+    assert!(size_of::<DsWorkshopPiece>() == 96);
+    assert!(size_of::<DsWorkshopModel>() == 40);
     assert!(size_of::<DsWorkshopFinding>() == 32);
-    assert!(size_of::<DsWorkshopDrone>() == 232);
+    assert!(size_of::<DsWorkshopDrone>() == 272);
     assert!(size_of::<DsWorkshopPart>() == 120);
-    assert!(size_of::<DsWorkshopView>() == 816);
+    assert!(size_of::<DsWorkshopView>() == 1120);
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 280);
     assert!(offset_of!(DsTuning, angle_limit) == 52);

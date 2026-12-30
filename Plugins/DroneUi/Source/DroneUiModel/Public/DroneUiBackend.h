@@ -8,6 +8,8 @@
 #include "DroneUiTuner.h"
 #include "DroneUiWorkshop.h"
 
+struct FDroneSimModel;
+
 /** Lignes d'« Avant le vol », dans l'ordre de l'écran. */
 enum class EDroneUiRow : uint8 { World, Map, Drone, Weather, Mode, Damage, Look, Go };
 constexpr int32 DroneUiChoiceRows = (int32)EDroneUiRow::Go;
@@ -268,6 +270,8 @@ public:
 	/** Essai à blanc : devient le brouillon, rien n'est écrit. INDEX_NONE laisse une pièce comme elle est. */
 	virtual void TryParts(const FDroneUiDraft& Wanted) {}
 	virtual void WorkshopDo(EDroneUiWorkshopAction Action) {}
+	/** Dessin du drone gardé, ou du brouillon ; nul s'il n'y en a pas. Le même objet tant que rien ne change. */
+	virtual TSharedPtr<const FDroneSimModel> Drawing(bool bKept) { return {}; }
 	/** Vers le presse-papiers. */
 	virtual void Copy(const FString& Text) = 0;
 

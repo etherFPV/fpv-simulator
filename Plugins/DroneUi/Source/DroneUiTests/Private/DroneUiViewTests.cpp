@@ -1,20 +1,28 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/AnyOf.h"
+#include "AssetCompilingManager.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "DroneSimStage.h"
+#include "DroneSimWorkshop.h"
 #include "DroneUiStyle.h"
 #include "DroneUiTestTools.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Fonts/FontMeasure.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/FileManager.h"
 #include "ImageUtils.h"
 #include "Input/HittestGrid.h"
 #include "Layout/ArrangedChildren.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Rendering/DrawElements.h"
+#include "RHICommandList.h"
 #include "RenderingThread.h"
 #include "SDroneUi.h"
+#include "TextureResource.h"
 #include "Widgets/SVirtualWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -63,6 +71,8 @@ struct FDroneUiCase
 	int32 Problem = 0;
 	/** Changé une fois les gestes faits. */
 	void (*After)(FDroneUiFakeBackend&) = nullptr;
+	/** Angle de caméra des réglages ; -1 : celui du drone. */
+	int32 Tilt = -1;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -86,7 +96,10 @@ static TArray<FDroneUiCase> Cases()
 	Out.Add({ TEXT("drone-abime"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Damaged; } });
 	Out.Add({ TEXT("drone-controler"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::ToCheck; } });
 	Out.Add({ TEXT("drone-change"), { Accept, Down, Down, Down }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakePrepared = EDroneUiPrepared::Changed; F.bCalibrated = false; F.FakeDrones[0].Name = TEXT("Drone de référence 5 pouces 6S"); } });
-	Out.Add({ TEXT("drone-tien"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones[0].Id = TEXT("local/generic-5in-2"); F.FakeDrones[0].Name = TEXT("5 pouces générique 2"); F.FakeDrones[0].Width = 1.2; } });
+	Out.Add({ TEXT("drone-tien"), { Accept, Down, Down }, EDroneUiDevice::AtFlight, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F) { F.FakeDrones[0].Id = TEXT("local/generic-5in-2"); F.FakeDrones[0].Name = TEXT("5 pouces générique 2"); F.FakeDrones[0].Width = 1.2;
+			F.KeepWorkshop(true);
+			F.FakeWorkshop.Drones[0].Id = F.FakeDrones[0].Id;
+			F.KeepWorkshop(false); } });
 	Out.Add({ TEXT("drone-sans-appareil"), { Accept, Down, Accept }, EDroneUiDevice::None });
 	Out.Add({ TEXT("drone-refuse"), { Accept, Down, Accept }, EDroneUiDevice::Radio, false, EDroneUiInput::Radio, [](FDroneUiFakeBackend& F)
 		{
@@ -282,17 +295,30 @@ static TArray<FDroneUiCase> Cases()
 	};
 	const auto Long = [](FDroneUiFakeBackend& F) { F.bLongCheck = true; };
 	Shop(TEXT("atelier"), {});
-	Shop(TEXT("atelier-effet"), { Down, Down, Down, Right, Right });
-	Shop(TEXT("atelier-refus"), { Down, Left });
-	Shop(TEXT("atelier-refus-garder"), { Down, Left, Down, Down, Down, Accept });
-	Shop(TEXT("atelier-garde"), { Down, Down, Down, Down, Accept });
-	Shop(TEXT("atelier-origine"), { Down, Right, Down, Down, Down, Down, Accept });
-	Shop(TEXT("atelier-vol"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, Long);
-	Shop(TEXT("atelier-rate"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 3; });
-	Shop(TEXT("atelier-rate-voler"), { Down, Down, Down, Down, Accept, Down, Down, Down, Accept, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 1; });
-	Shop(TEXT("atelier-brouillon"), { Down, Down, Right, Back });
-	Shop(TEXT("atelier-details"), { Down, Down, Down, Right, Right, Down, Down, Down, Accept });
-	Shop(TEXT("atelier-controles"), { Down, Left, Down, Down, Left, Down, Down, Down, Accept, Down, Down, Down, Down, Down, Down, Down });
+	Shop(TEXT("atelier-effet"), { Down, Down, Down, Down, Right, Right });
+	Shop(TEXT("atelier-refus"), { Down, Down, Left });
+	Shop(TEXT("atelier-refus-garder"), { Down, Down, Left, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-garde"), { Down, Down, Down, Down, Down, Accept });
+	Shop(TEXT("atelier-origine"), { Down, Down, Right, Down, Down, Down, Down, Accept, Up, Accept });
+	Shop(TEXT("atelier-vol"), { Down, Down, Down, Down, Down, Accept, Down, Down, Accept }, Long);
+	Shop(TEXT("atelier-rate"), { Down, Down, Down, Down, Down, Accept, Down, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 3; });
+	Shop(TEXT("atelier-rate-voler"), { Down, Down, Down, Down, Down, Accept, Down, Down, Accept, Down, Accept }, [](FDroneUiFakeBackend& F) { F.CheckFails = 1; });
+	Shop(TEXT("atelier-brouillon"), { Down, Down, Down, Right, Back });
+	Shop(TEXT("atelier-details"), { Down, Down, Down, Down, Right, Right, Down, Down, Accept });
+	Shop(TEXT("atelier-controles"), { Down, Down, Left, Down, Down, Left, Down, Down, Accept, Down, Down, Down, Down, Down, Down, Down });
+	for (int32 i = 0; i < 9; ++i)
+	{
+		Shop(*FString::Printf(TEXT("forme-%d"), i), { Right });
+		for (int32 k = 0; k < i; ++k)
+		{
+			Out.Last().Path.Add(Down);
+		}
+	}
+	Shop(TEXT("forme-deadcat"), { Right, Down, Left });
+	Shop(TEXT("forme-desequilibre"), { Right, Down, Left, Down, Down, Down, Right, Right, Right });
+	Shop(TEXT("forme-camera"), { Right, Down, Down, Down, Down, Down });
+	Out.Last().Tilt = 30;
+	Shop(TEXT("forme-refus"), { Right, Down, Down, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right });
 	Shop(TEXT("atelier-ferme"), {}, [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
 	const TArray<EDroneUiAction> Problems = { Down, Down, Down, Down, Down, Accept };
 	Out.Add({ TEXT("problemes-aucun"), Problems, EDroneUiDevice::Radio, false, Keys });
@@ -328,7 +354,7 @@ static TArray<FDroneUiCase> Cases()
 	return Out;
 }
 
-static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTexts& Texts)
+static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTexts& Texts, TFunctionRef<void(FDroneUiFakeBackend&)> Draw = [](FDroneUiFakeBackend&) {})
 {
 	const TSharedRef<FDroneUiFakeBackend> Fake = MakeShared<FDroneUiFakeBackend>();
 	Fake->FakeDevice = Case.Device;
@@ -341,6 +367,7 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	FDroneUiPrefs Prefs;
 	Prefs.bNight = Case.bNight;
 	Prefs.Choice.Map = Case.SavedMap;
+	Prefs.Options[EDroneUiOption::Tilt] = Case.Tilt;
 	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, Texts, Prefs);
 	for (const EDroneUiAction Action : Case.Path)
 	{
@@ -354,6 +381,11 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	for (int32 i = 0; Fake->bFlies && i < 200; ++i)
 	{
 		Model->Tick(i);
+	}
+	if (Fake->bWorkshopKept || Model->Screen() == EDroneUiScreen::Hangar)
+	{
+		Model->Tick(0);
+		Draw(*Fake);
 	}
 	return Model;
 }
@@ -619,6 +651,78 @@ static bool Save(const FString& Name, const TArray<FColor>& Pixels, const FIntVe
 	return FImageUtils::SaveImageByExtension(*File, FImageView(Pixels.GetData(), Size.X, Size.Y, EGammaSpace::sRGB));
 }
 
+/** Vraies pièces du brouillon du faux atelier, calculées par le vrai, dans un dossier à part. */
+struct FDroneUiRealPieces
+{
+	FString Folder = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("drone-dessin-"), TEXT(""));
+	TUniquePtr<FDroneSimWorkshop> Shop;
+
+	FDroneUiRealPieces()
+	{
+		IFileManager::Get().MakeDirectory(*Folder, true);
+		FString Error;
+		Shop = FDroneSimWorkshop::Open(Folder, TEXT("absent"), TEXT("absent"), TEXT("absent"), Error);
+		Wait();
+	}
+	~FDroneUiRealPieces()
+	{
+		Shop.Reset();
+		IFileManager::Get().DeleteDirectory(*Folder, false, true);
+	}
+	void Wait()
+	{
+		for (int32 i = 0; Shop && i < 5000 && Shop->Read().bBusy; ++i)
+		{
+			FPlatformProcess::Sleep(0.002f);
+		}
+	}
+	/** Le drone de départ, avec deux longueurs de bras avant. */
+	TPair<TSharedPtr<const FDroneSimModel>, TSharedPtr<const FDroneSimModel>> Arms(double First, double Second)
+	{
+		auto One = [&](double Front)
+		{
+			const int32 Same[] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+			FDroneSimWorkshop::FShape Shape = Shop->Drones()[0].Shape;
+			Shape.Sizes[0] = Front;
+			Shop->Try(0, Same, Shape);
+			Wait();
+			return Shop->Model(false);
+		};
+		const TSharedPtr<const FDroneSimModel> A = One(First);
+		return { A, One(Second) };
+	}
+	void Draw(FDroneUiFakeBackend& Fake)
+	{
+		const FDroneUiWorkshop& W = Fake.FakeWorkshop;
+		if (!Shop || W.Drones.IsEmpty())
+		{
+			return;
+		}
+		int32 Parts[DroneUiSlots];
+		for (int32 i = 0; i < DroneUiSlots; ++i)
+		{
+			// Une pièce changée : la vraie dont la masse est la plus proche.
+			const bool bSame = W.Draft.Parts[i] == W.Drones[W.Draft.Drone].Parts[i];
+			const TArray<FDroneSimWorkshop::FPart> All = Shop->Parts(i);
+			Parts[i] = INDEX_NONE;
+			for (int32 k = 0; !bSame && k < All.Num(); ++k)
+			{
+				const double Mass = W.Parts[i][W.Draft.Parts[i]].Mass;
+				Parts[i] = Parts[i] == INDEX_NONE || FMath::Abs(All[k].Mass - Mass) < FMath::Abs(All[Parts[i]].Mass - Mass) ? k : Parts[i];
+			}
+		}
+		FDroneSimWorkshop::FShape Shape{ (int32)W.Draft.Shape.Layout };
+		for (int32 i = 0; i < DroneUiSizes; ++i)
+		{
+			Shape.Sizes[i] = W.Draft.Shape.Sizes[i];
+		}
+		Shop->Try(0, Parts, Shape);
+		Wait();
+		Fake.FakeDrawings[0] = Shop->Model(false);
+		Fake.FakeDrawings[1] = Shop->Model(true);
+	}
+};
+
 DRONEUI_TEST(FDroneUiCapturesTest, "DroneUiImage.Captures")
 
 bool FDroneUiCapturesTest::RunTest(const FString&)
@@ -633,6 +737,41 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 		EDroneUiDevice Device = EDroneUiDevice::Radio;
 		TOptional<FDroneUiCase> Case;
 	};
+	FDroneUiRealPieces Pieces;
+	TestTrue(TEXT("vraies pièces"), Pieces.Shop.IsValid() && Pieces.Shop->Model(true).IsValid());
+	if (Pieces.Shop)
+	{
+		// Bras allongés : les pièces déplacées donnent la même image que refaites.
+		const auto Steps = Pieces.Arms(0.095, 0.12);
+		auto Pixels = [](std::initializer_list<TSharedPtr<const FDroneSimModel>> Models)
+		{
+			FDroneSimStage Stage;
+			Stage.Dress(FDroneSimLook());
+			TArray<FLinearColor> Out;
+			for (const TSharedPtr<const FDroneSimModel>& Model : Models)
+			{
+				FDroneSimStage::FView View;
+				View.Turn = 0.1;
+				View.Apart = 0.5;
+				Stage.Show(Model);
+				Stage.Paint(View, FIntPoint(320, 200));
+				Stage.Image()->GameThread_GetRenderTargetResource()->ReadLinearColorPixels(Out);
+			}
+			return Out;
+		};
+		auto Apart = [](const TArray<FLinearColor>& A, const TArray<FLinearColor>& B)
+		{
+			int32 Out = A.Num() == B.Num() ? 0 : MAX_int32;
+			for (int32 i = 0; Out < MAX_int32 && i < A.Num(); ++i)
+			{
+				Out += !A[i].Equals(B[i], 0.05f);
+			}
+			return Out;
+		};
+		const TArray<FLinearColor> Fresh = Pixels({ Steps.Value });
+		const int32 Moved = Apart(Pixels({ Steps.Key, Steps.Value }), Fresh), Different = Apart(Pixels({ Steps.Key }), Fresh);
+		TestTrue(FString::Printf(TEXT("pièces déplacées : %d points faux, %d entre les deux formes"), Moved, Different), Different > 1000 && Moved < Different / 50);
+	}
 	TArray<FShot> Shots = {
 		{ TEXT("accueil"), {} },
 		{ TEXT("avant-le-vol"), { Accept, Down, Accept, Down } },
@@ -646,14 +785,22 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("etabli-0"), TEXT("etabli-connecte"), TEXT("etabli-absent"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler") };
+		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("etabli-0"), TEXT("etabli-connecte"), TEXT("etabli-absent"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler"), TEXT("forme-1"), TEXT("forme-2"), TEXT("forme-5"), TEXT("forme-deadcat"), TEXT("forme-desequilibre"), TEXT("forme-camera"), TEXT("forme-refus") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
 		}
-		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("etabli-connecte") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details") || Case.Name == TEXT("commandes") || Case.Name == TEXT("commandes-manette"))
+		if (Case.Name == TEXT("atelier-refus") || Case.Name == TEXT("forme-refus") || Case.Name == TEXT("forme-desequilibre") || Case.Name == TEXT("drone-tien") || Case.Name == TEXT("etabli-connecte") || Case.Name == TEXT("course-atelier") || Case.Name == TEXT("atelier-details") || Case.Name == TEXT("commandes") || Case.Name == TEXT("commandes-manette"))
 		{
 			Shots.Add({ Case.Name + TEXT("-grand"), {}, TEXT("fr"), 1.5, EDroneUiDevice::Radio, Case });
+		}
+	}
+	const int32 Burst = Shots.Num();
+	for (const FDroneUiCase& Case : Cases())
+	{
+		if (Case.Name == TEXT("atelier-effet") || Case.Name == TEXT("forme-1"))
+		{
+			Shots.Add({ Case.Name + TEXT("-eclate"), {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
 		}
 	}
 	for (const FShot& Shot : Shots)
@@ -665,10 +812,24 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 			Settings.bReducedMotion = true;
 			FDroneUiCase Case = Shot.Case ? *Shot.Case : FDroneUiCase{ Shot.Name, Shot.Path, Shot.Device, false, EDroneUiInput::Radio };
 			Case.bNight = bNight;
-			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play(Case, DroneUiLoadTexts(Shot.Language))).Settings(Settings);
+			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play(Case, DroneUiLoadTexts(Shot.Language), [&](FDroneUiFakeBackend& F) { Pieces.Draw(F); })).Settings(Settings);
 			const TSharedRef<SWindow> Window = SNew(SWindow).Type(EWindowType::Menu).HasCloseButton(false).SizingRule(ESizingRule::FixedSize).AutoCenter(EAutoCenter::None)
 				.ScreenPosition(FVector2D::ZeroVector).AdjustInitialSizeAndPositionForDPIScale(false).ClientSize(FVector2D(1920, 1080))[Ui];
 			FSlateApplication::Get().AddWindow(Window);
+			if (Ui->GetModel()->Drawing(true))
+			{
+				if (&Shot - Shots.GetData() >= Burst)
+				{
+					Ui->OnKeyDown(FGeometry(), FKeyEvent(EKeys::E, FModifierKeysState(), 0, false, 0, 0));
+				}
+				// Matières et formes neuves : prêtes après quelques images.
+				for (const double End = FPlatformTime::Seconds() + 0.6; FPlatformTime::Seconds() < End;)
+				{
+					FSlateApplication::Get().Tick();
+					FAssetCompilingManager::Get().FinishAllCompilation();
+					FlushRenderingCommands();
+				}
+			}
 			TArray<FColor> Pixels;
 			FIntVector Size(0);
 			const FString Name = Shot.Name + (bNight ? TEXT("-nuit") : TEXT("-jour"));
@@ -680,6 +841,102 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 				// Coins : ligne d'aide en bas, ciel en haut.
 				TestEqual(Name + TEXT(" : couleur du panneau"), Pixels[1920 * 1075 + 10], DroneUiStyle::Theme(bNight).Panel);
 				TestTrue(Name + TEXT(" : décor dessiné"), Pixels[1920 * 300 + 1900] != DroneUiStyle::Theme(bNight).Back);
+			}
+			Window->RequestDestroyWindow();
+			FSlateApplication::Get().Tick();
+		}
+	}
+	return true;
+}
+
+DRONEUI_TEST(FDroneUiCostTest, "DroneUiCout.Atelier")
+
+/** Coût du drone qui tourne : temps d'une image de l'atelier, processeur et carte graphique l'un après l'autre, avec et sans lui. */
+bool FDroneUiCostTest::RunTest(const FString&)
+{
+	const TArray<FDroneUiCase> All = Cases();
+	const FDroneUiCase* Case = All.FindByPredicate([](const FDroneUiCase& One) { return One.Name == TEXT("forme-deadcat"); });
+	FDroneUiRealPieces Pieces;
+	if (!TestTrue(TEXT("écran et vraies pièces"), Case && Pieces.Shop.IsValid()))
+	{
+		return false;
+	}
+	// Un pas de bras, touche tenue : nouvelles formes des bras et des hélices, sur le fil du jeu.
+	{
+		const auto Steps = Pieces.Arms(0.115, 0.116);
+		if (!TestTrue(TEXT("deux longueurs"), Steps.Key && Steps.Value))
+		{
+			return false;
+		}
+		FDroneSimStage Stage;
+		Stage.Dress(FDroneSimLook());
+		TArray<double> Times;
+		for (int32 i = 0; i < 101; ++i)
+		{
+			const double Start = FPlatformTime::Seconds();
+			Stage.Show(i % 2 ? Steps.Value : Steps.Key);
+			Times.Add(1000 * (FPlatformTime::Seconds() - Start));
+			Stage.Paint({}, FIntPoint(980, 560));
+			FlushRenderingCommands();
+		}
+		// Le jeu finit ces tâches à chaque image. Jamais prête, les menus repeindraient sans fin.
+		const double Began = FPlatformTime::Seconds();
+		while (!Stage.IsReady() && FPlatformTime::Seconds() < Began + 5)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FAssetCompilingManager::Get().ProcessAsyncTasks();
+			FPlatformProcess::Sleep(0.001f);
+		}
+		TestTrue(TEXT("matière prête"), Stage.IsReady());
+		UE_LOG(LogTemp, Display, TEXT("DRONEUI_COUT matiere_prete_ms=%.1f"), 1000 * (FPlatformTime::Seconds() - Began));
+		// Le premier pose tout le drone.
+		const double Whole = Times[0];
+		Times.RemoveAt(0);
+		Times.Sort();
+		UE_LOG(LogTemp, Display, TEXT("DRONEUI_COUT pas_de_bras tout_ms=%.2f mediane_ms=%.2f lente_ms=%.2f"), Whole, Times[50], Times[98]);
+	}
+	for (const FVector2D& Panel : { FVector2D(1920, 1080), FVector2D(1280, 720) })
+	{
+		// Sans, avec, puis sans de nouveau : une machine occupée se voit à l'écart entre les deux « sans ».
+		for (const bool bDrawn : { false, true, false })
+		{
+			const TSharedRef<SDroneUi> Ui = SNew(SDroneUi, Play(*Case, DroneUiLoadTexts(TEXT("fr")), [&](FDroneUiFakeBackend& F) { if (bDrawn) { Pieces.Draw(F); } })).Settings(FDroneUiSettings());
+			const TSharedRef<SWindow> Window = SNew(SWindow).Type(EWindowType::Menu).HasCloseButton(false).SizingRule(ESizingRule::FixedSize).AutoCenter(EAutoCenter::None)
+				.ScreenPosition(FVector2D::ZeroVector).AdjustInitialSizeAndPositionForDPIScale(false).ClientSize(Panel)[Ui];
+			FSlateApplication::Get().AddWindow(Window);
+			TArray<double> Times;
+			TArray<FColor> First, Last;
+			FIntVector Size(0);
+			// Les premières secondes, avec leurs matières et leurs formes neuves, ne comptent pas.
+			for (const double End = FPlatformTime::Seconds() + 2; FPlatformTime::Seconds() < End;)
+			{
+				FSlateApplication::Get().Tick();
+				FAssetCompilingManager::Get().FinishAllCompilation();
+				FlushRenderingCommands();
+			}
+			Capture(Ui, First, Size);
+			for (int32 i = 0; i < 600; ++i)
+			{
+				const double Start = FPlatformTime::Seconds();
+				FSlateApplication::Get().Tick();
+				ENQUEUE_RENDER_COMMAND(DroneUiCost)([](FRHICommandListImmediate& List) { List.BlockUntilGPUIdle(); });
+				FlushRenderingCommands();
+				Times.Add(1000 * (FPlatformTime::Seconds() - Start));
+			}
+			Capture(Ui, Last, Size);
+			int32 Moved = 0;
+			for (int32 i = 0; i < FMath::Min(First.Num(), Last.Num()); ++i)
+			{
+				Moved += First[i] != Last[i];
+			}
+			Times.Sort();
+			const double Middle = Times[Times.Num() / 2], Slow = Times[Times.Num() * 99 / 100];
+			UE_LOG(LogTemp, Display, TEXT("DRONEUI_COUT %.0f dessin=%d mediane_ms=%.2f lente_ms=%.2f images_s=%.0f points_changes=%d"), Panel.Y, bDrawn, Middle, Slow, 1000 / Middle, Moved);
+			TestTrue(TEXT("il tourne, ou n'est pas là"), bDrawn == (Moved > 10000));
+			TestTrue(TEXT("60 images par seconde tenues"), Slow < 1000.0 / 60);
+			if (bDrawn)
+			{
+				TestTrue(TEXT("écrite"), Save(FString::Printf(TEXT("forme-deadcat-%.0f"), Panel.Y), Last, Size));
 			}
 			Window->RequestDestroyWindow();
 			FSlateApplication::Get().Tick();

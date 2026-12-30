@@ -4,6 +4,7 @@ mod betaflight;
 mod check;
 mod drive;
 mod endurance;
+mod frame;
 mod mass;
 mod physics;
 mod solid;
@@ -15,6 +16,7 @@ pub use endurance::{
     FullThrottle, Held, Profile, Pull, Range, Steady, endurance, flight_time, full_throttle, held,
     hover_range, level_throttle, pull, steady,
 };
+pub use frame::{Arm, Form, Layout, arms, mounted_mass};
 pub use mass::{MassProps, boxes, mass, misc, part_mass};
 pub use physics::{Physics, physics};
 pub use solid::{Piece, balance};

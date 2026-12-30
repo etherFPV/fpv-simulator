@@ -1,6 +1,6 @@
 //! Fiche physique complète d'un montage : conception de l'atelier, section 6.
 use crate::drive::{ADVANCE, RHO_REF, param};
-use crate::{CalcError, Drive, boxes, drive, mass};
+use crate::{Arm, CalcError, Drive, arms, boxes, drive, mass};
 use content_id::ContentId;
 use drone_params::{
     Battery, BfRequired, Body, BoxShape, Camera, Chemistry, DroneParams, File, Identity, Motor,
@@ -146,7 +146,7 @@ pub fn physics(
     let placed = |slot: &str| from_cg(at(a, slot).0.pos_m);
     let all_boxes = boxes(a, m.cg_m);
 
-    let body = body(a, &m, &all_boxes, placed("fc"), &mut notes);
+    let body = body(a, &m, &all_boxes, &arms(a)?, placed("fc"), &mut notes);
     let battery = battery(a, &mut notes)?;
 
     // Un nom par couple moteur-hélice, dans l'ordre des rotors : renommer une pièce ne change rien.
@@ -246,16 +246,22 @@ fn body(
     a: &Assembly,
     m: &crate::MassProps,
     boxes: &[BoxShape],
+    arms: &[Arm],
     imu_pos_m: [f64; 3],
     notes: &mut Notes,
 ) -> Body {
-    // Aire vue le long de chaque axe.
-    let areas = |b: &BoxShape| -> [f64; 3] {
+    // Place, et aire vue le long de chaque axe.
+    type Seen = ([f64; 3], [f64; 3]);
+    let boxes = boxes.iter().map(|b| -> Seen {
         let [x, y, z] = b.half_m;
-        [4.0 * y * z, 4.0 * x * z, 4.0 * x * y]
-    };
-    let sum = |f: &dyn Fn(&BoxShape) -> f64| boxes.iter().map(f).sum::<f64>();
-    let total = sum(&|b| areas(b).iter().sum());
+        (b.pos_m, [4.0 * y * z, 4.0 * x * z, 4.0 * x * y])
+    });
+    let free = arms.iter().flat_map(|arm| arm.free);
+    let arms =
+        free.map(|(pos, areas)| -> Seen { (std::array::from_fn(|k| pos[k] - m.cg_m[k]), areas) });
+    let seen: Vec<Seen> = boxes.chain(arms).collect();
+    let sum = |f: &dyn Fn(&Seen) -> f64| seen.iter().map(f).sum::<f64>();
+    let total = sum(&|(_, areas)| areas.iter().sum());
     let size = match at(a, "frame").1.shape {
         Shape::Box { size_m } => size_m[0].hypot(size_m[1]),
         Shape::Cylinder { radius_m, .. } => 2.0 * radius_m,
@@ -272,8 +278,10 @@ fn body(
         inertia_kg_m2: m.inertia_kg_m2,
         frame_origin_m: m.cg_m.map(|v| -v),
         imu_pos_m,
-        cop_m: std::array::from_fn(|k| sum(&|b| b.pos_m[k] * areas(b).iter().sum::<f64>()) / total),
-        cda_m2: std::array::from_fn(|k| CD * sum(&|b| areas(b)[k])),
+        cop_m: std::array::from_fn(|k| {
+            sum(&|(pos, areas)| pos[k] * areas.iter().sum::<f64>()) / total
+        }),
+        cda_m2: std::array::from_fn(|k| CD * sum(&|(_, areas)| areas[k])),
         c2_n_m_s2: C2_REF.0 * (size / C2_REF.1).powi(5),
     }
 }

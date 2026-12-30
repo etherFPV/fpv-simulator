@@ -64,7 +64,7 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 			return false;
 		}
 		const int32 Wanted[] = { INDEX_NONE, INDEX_NONE, Part }, Same[] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
-		Shop->Try(Drone, Wanted);
+		Shop->Try(Drone, Wanted, Shop->Drones()[Drone].Shape);
 		Idle();
 		Shop->Do(FDroneSimWorkshop::EAction::Keep);
 		Idle();
@@ -75,7 +75,7 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 		}
 		Id = Shop->Drones()[View.Drone].Id;
 		Kept = View.After->Mass;
-		Shop->Try(0, Same);
+		Shop->Try(0, Same, Shop->Drones()[0].Shape);
 		const double Start = FPlatformTime::Seconds();
 		Sim->CloseWorkshop(MoveTemp(Shop));
 		const double Ms = 1000 * (FPlatformTime::Seconds() - Start);
@@ -87,6 +87,25 @@ bool FDroneWorkshopTest::RunTest(const FString&)
 		Sim->TakeContents();
 		return Sim->GetContents().ContainsByPredicate([&](const FDroneContent& C) { return C.Id == Id && C.State == EDroneContentState::Available && FMath::IsNearlyEqual(C.Mass, Kept, 1e-6); });
 	};
+	// Regardé sans rien écrire : la bibliothèque n'est pas relue.
+	{
+		TUniquePtr<FDroneSimWorkshop> Shop;
+		FString Error;
+		const int32 Read = Sim->TakeContents();
+		Until(TEXT("atelier ouvert"), [&] { Shop = Shop ? MoveTemp(Shop) : Sim->OpenWorkshop(Error); return Shop || !Error.IsEmpty(); });
+		if (!TestTrue(Error, Shop.IsValid()) || !Until(TEXT("lu"), [&] { return !Shop->Read().bBusy; }))
+		{
+			return false;
+		}
+		Sim->CloseWorkshop(MoveTemp(Shop));
+		// Il ne se rouvre qu'une fois fermé pour de bon.
+		Until(TEXT("refermé"), [&] { Shop = Sim->OpenWorkshop(Error); return Shop.IsValid(); });
+		Sim->CloseWorkshop(MoveTemp(Shop));
+		Until(TEXT("refermé encore"), [&] { Shop = Sim->OpenWorkshop(Error); return Shop.IsValid(); });
+		TestEqual(TEXT("bibliothèque relue pour rien"), Sim->TakeContents(), Read);
+		Until(TEXT("lu"), [&] { return !Shop->Read().bBusy; });
+		Sim->CloseWorkshop(MoveTemp(Shop));
+	}
 	auto* Map = Game->GetWorld()->SpawnActor<ADroneGeneratedMap>();
 	Map->Load(TEXT("piece"), Sim->GetCatalog());
 	if (Keep(0.22) && Until(TEXT("dans la liste, avec sa masse"), Listed))

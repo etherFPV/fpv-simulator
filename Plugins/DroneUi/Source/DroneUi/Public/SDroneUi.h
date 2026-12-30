@@ -5,6 +5,7 @@
 #include "DroneUiStyle.h"
 #include "Widgets/SCompoundWidget.h"
 
+class SDroneUiDrone;
 class SDroneUiScene;
 class STextBlock;
 
@@ -48,6 +49,8 @@ private:
 	TSharedRef<SWidget> Pilot(double Wide, double Tall) const;
 	/** Dessin et fiche du drone choisi. */
 	TSharedRef<SWidget> Craft(double Wide, double Tall) const;
+	/** Atelier : le drone en 3D, ce que donne ce montage, puis le message. */
+	TSharedRef<SWidget> Shop(double Wide, double Tall) const;
 	double Measure(const FString& Content, double Size, bool bBold, double Scale = 1) const;
 	/** Avant le vol : une colonne par partie de ligne, à la taille de son plus long texte. */
 	struct FColumns
@@ -61,6 +64,8 @@ private:
 	/** Options de lancement, puis ce qui vaut avec les réglages du pilote. */
 	FDroneUiSettings Given, Settings;
 	TSharedPtr<SDroneUiScene> Scene;
+	/** Atelier, et « Ton drone » s'il vient d'ici. */
+	TSharedPtr<SDroneUiDrone> Drone;
 	TSharedPtr<SWidget> Front;
 	TSharedPtr<STextBlock> VerdictDetail;
 	bool bClickOpened = false;

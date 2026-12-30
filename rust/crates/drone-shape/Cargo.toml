@@ -1,0 +1,19 @@
+[package]
+name = "drone-shape"
+description = "Forme en triangles des pièces d'un drone, calculée depuis ses fiches"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+drone-spec.workspace = true
+spade.workspace = true
+
+[dev-dependencies]
+content-id.workspace = true
+drone-calc.workspace = true
+hangar-core.workspace = true
+rand_chacha.workspace = true

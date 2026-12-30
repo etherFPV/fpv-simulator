@@ -62,6 +62,48 @@ fn value_without_src_is_refused() {
     names(&e, ["motor/essai", "params.kv_rpm_v"]);
 }
 
+/// Un bras à moitié décrit donnerait un drone sans bras, sans le dire.
+#[test]
+fn a_half_described_arm_is_refused() {
+    let frame = |fields: &[&str]| {
+        let line = |f: &&str| format!("{f} = {{ v = 0.01, src = \"suppose\", sigma = 0.1 }}\n");
+        let params: String = fields.iter().map(line).collect();
+        Part::from_toml(&format!(
+            "schema = 1\nid = \"frame/essai\"\nkind = \"frame\"\n[params]\n{params}\
+             [shape]\nkind = \"box\"\nsize_m = [0.1, 0.1, 0.1]\n"
+        ))
+    };
+    let all = [
+        "arm_width_m",
+        "arm_thickness_m",
+        "arm_kg_m",
+        "arm_root_x_m",
+        "arm_root_y_m",
+        "arm_plate_radius_m",
+    ];
+    assert!(frame(&all).is_ok() && frame(&[]).is_ok());
+    for k in 0..all.len() {
+        let mut some = all.to_vec();
+        let absent = some.remove(k);
+        let e = frame(&some).unwrap_err().to_string();
+        names(&e, ["frame/essai", absent]);
+    }
+}
+
+#[test]
+fn an_arm_held_by_nothing_is_refused() {
+    let text = include_str!("../../hangar-core/catalog/generic-frame-arms.toml");
+    // Le corps fait 170 × 45 mm.
+    for (from, inside, outside) in [
+        ("v = 0.029", "v = 0.085", "v = 0.086"),
+        ("v = 0.017", "v = 0.0225", "v = 0.0226"),
+    ] {
+        assert!(Part::from_toml(&text.replace(from, inside)).is_ok());
+        let e = Part::from_toml(&text.replace(from, outside)).unwrap_err();
+        names(&e.to_string(), ["frame/generic-arms", "arm_root"]);
+    }
+}
+
 #[test]
 fn unknown_source_is_refused() {
     names(
