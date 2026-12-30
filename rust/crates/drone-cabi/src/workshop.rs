@@ -13,6 +13,7 @@ use hangar_core::catalog::models;
 use hangar_core::flight::{Flight, Problem};
 use hangar_core::shape::{self, Plan, Shape};
 use hangar_core::workspace::{Base, Change, Check, Programs, Report, Workspace};
+use std::cell::OnceCell;
 use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -255,6 +256,7 @@ fn empty() -> DsWorkshopView {
         shape_low: bound(shape::LOW),
         shape_high: bound(shape::HIGH),
         shape_starts: LAYOUTS.map(|l| shown(&Shape::start(l, 0.0))),
+        origin_agility: [0.0; 2],
     }
 }
 
@@ -452,6 +454,7 @@ struct Bench {
     wanted: [u32; 3],
     /// Vide : la forme que le drone a déjà.
     reshaped: Option<Shape>,
+    origin: OnceCell<[f64; 2]>,
 }
 
 struct Row {
@@ -494,6 +497,7 @@ impl Bench {
             drone: 0,
             wanted: [DS_WORKSHOP_SAME; 3],
             reshaped: None,
+            origin: OnceCell::new(),
         };
         Ok((bench, parts))
     }
@@ -693,6 +697,10 @@ impl Bench {
             (view.has_before, view.before) = (1, figures(b, f));
         }
         models[0] = before.as_ref().ok().map(Drawn::new);
+        view.origin_agility = match row.base {
+            Base::Model(_) => view.before.agility,
+            Base::Drone(..) => self.origin(),
+        };
         let after = match before {
             // Une pièce manque au drone gardé : le nouveau montage s'en passe peut-être.
             Ok(_) | Err(DS_WORKSHOP_PART) if !changes.is_empty() => preview(&changes)?,
@@ -717,6 +725,15 @@ impl Bench {
             }
         }
         Ok(())
+    }
+
+    /// Vivacité du premier modèle, calculée une fois : toutes les copies en viennent.
+    fn origin(&self) -> [f64; 2] {
+        *self.origin.get_or_init(|| {
+            let made = self.workspace.preview(&self.rows[0].base, &[]);
+            let flight = made.ok().and_then(|r| r.flight);
+            flight.map_or([0.0; 2], |f| f.agility_rad_s2)
+        })
     }
 
     fn finding(&self, p: &Problem, refusal: u32) -> DsWorkshopFinding {
@@ -996,6 +1013,10 @@ mod tests {
         let kept = ask(&w, DS_WORKSHOP_KEEP);
         assert_eq!((kept.problem, kept.kept, kept.drone), (0, 1, 1));
         assert_eq!(kept.shape, v.shape);
+        // Une fois gardé, l'origine reste le drone livré, pas la copie.
+        assert_eq!(v.origin_agility, v.before.agility);
+        assert_eq!(kept.origin_agility, v.origin_agility);
+        assert_ne!(kept.before.agility, kept.origin_agility);
         assert_eq!(w.drone(0).ok().unwrap().shape, start, "modèle intact");
         // Changée avec une batterie plus haute : les deux se font, dans la même demande.
         let mut parts = [DS_WORKSHOP_SAME; 3];

@@ -99,6 +99,7 @@ FDroneSimWorkshop::FView FDroneSimWorkshop::Read() const
 	{
 		Out.Starts[i] = WorkshopShape(View.shape_starts[i]);
 	}
+	Out.Origin = FVector2D(View.origin_agility[0], View.origin_agility[1]);
 	if (View.has_before)
 	{
 		Out.Before = WorkshopReport(View.before);
@@ -192,5 +193,6 @@ TSharedPtr<const FDroneSimModel> FDroneSimWorkshop::Model(bool bKept) const
 
 void FDroneSimWorkshop::Do(EAction Action)
 {
+	bWritten |= Action != EAction::Stop;
 	DroneSim::Api()->workshop_do(Workshop, (uint32)Action);
 }

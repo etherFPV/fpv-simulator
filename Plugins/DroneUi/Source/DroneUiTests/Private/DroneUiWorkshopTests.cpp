@@ -1,5 +1,6 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 /** Atelier, avec le faux jeu. */
+#include "DroneSimWorkshop.h"
 #include "DroneUiTestTools.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -400,6 +401,32 @@ bool FDroneUiWorkshopShapeTest::RunTest(const FString&)
 	P.Play({ Left });
 	TestTrue(TEXT("même drone dans l'autre onglet"), P.Value(Tab) == TEXT("Pièces") && P.Value(Craft) == Copy.Name);
 
+	// La vivacité se compare au drone livré, même une fois la copie gardée.
+	FShop Cat;
+	Cat.Go(Tab);
+	Cat.Play({ Right });
+	Cat.Go(Layout);
+	Cat.Play({ Left });
+	Cat.Press(ShapeKeep);
+	TestTrue(TEXT("gardé, toujours comparé à l'origine : ") + Cat.M().ShopFigures(), Cat.Fake->Keeps == 1 && Cat.M().ShopFigures().Contains(TEXT("roulis 96, tangage 96")));
+
+	// Un angle fixé dans Réglages, Image cache celui de cette ligne : dit ici.
+	FDroneUiPrefs Prefs;
+	Prefs.Options[EDroneUiOption::Tilt] = 30;
+	FShop Fixed;
+	for (const bool bFixed : { false, true })
+	{
+		if (bFixed)
+		{
+			Fixed.Menu = MakeShared<FDroneUiModel>(Fixed.Fake, DroneUiLoadTexts(TEXT("fr")), Prefs);
+			Fixed.Play({ Down, Down, Accept });
+		}
+		Fixed.Go(Tab);
+		Fixed.Play({ Right });
+		Fixed.Go(Camera);
+		TestEqual(TEXT("angle sans effet sur la vue : ") + Fixed.M().Effect(), Fixed.M().Effect().Contains(TEXT("fixée à 30° dans Réglages, Image")), bFixed);
+	}
+
 	// Châssis sans mesures de bras, puis moteurs posés autrement.
 	P.W().Drones[0].Shape.Layout = P.W().Draft.Shape.Layout = EDroneUiLayout::Fixed;
 	P.W().Draft.Drone = 0;
@@ -429,18 +456,27 @@ bool FDroneUiWorkshopHangarTest::RunTest(const FString&)
 {
 	using namespace DroneUiWorkshopTests;
 	FShop P;
+	P.Fake->FakeDrawings[0] = P.Fake->FakeDrawings[1] = MakeShared<FDroneSimModel>();
 	P.Press(Keep);
 	P.Press(Fly);
 	TestTrue(TEXT("avant le vol : fermé"), !P.Fake->bWorkshopKept);
 	P.Play({ Back });
 	P.M().Tick(1);
-	TestTrue(TEXT("ton drone, fait à l'atelier : ouvert pour le dessiner"), P.In(EDroneUiScreen::Hangar) && P.Fake->bWorkshopKept && P.W().Draft.Drone == 1);
+	TestTrue(TEXT("ton drone, fait à l'atelier : ouvert pour le dessiner"), P.In(EDroneUiScreen::Hangar) && P.Fake->bWorkshopKept && P.W().Draft.Drone == 1 && P.M().Drawing(true));
 	P.Go(0);
 	P.Play({ Right });
 	P.M().Tick(2);
 	TestTrue(TEXT("drone livré : aucun dessin de pièces"), !P.M().Choice().Drone.StartsWith(TEXT("local/")) && !P.M().Drawing(true));
-	P.Play({ Down, Accept });
-	TestTrue(TEXT("refermé en partant"), !P.Fake->bWorkshopKept);
+	// Son matériel : l'atelier part du 5 pouces générique, et laisse intact le drone montré avant.
+	P.Play({ Down, Down, Accept });
+	P.M().Tick(3);
+	TestTrue(TEXT("atelier depuis un drone livré : le générique"), P.In(EDroneUiScreen::Workshop) && P.W().Draft.Drone == 0 && P.Value(Craft) == TEXT("5 pouces générique"));
+	P.Go(Battery);
+	P.Play({ Right });
+	P.Press(Keep);
+	TestTrue(TEXT("gardé en copie, l'autre drone intact"), P.Fake->Keeps == 2 && P.W().Drones.Num() == 3 && P.W().Drones[1].Parts[2] == 0 && P.W().Drones[2].Parts[2] == 1);
+	P.Play({ Back, Back });
+	TestTrue(TEXT("refermé en partant"), P.In(EDroneUiScreen::Home) && !P.Fake->bWorkshopKept);
 	return true;
 }
 

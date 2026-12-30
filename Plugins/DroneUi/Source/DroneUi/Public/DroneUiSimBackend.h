@@ -116,8 +116,6 @@ private:
 	/** Brouillon, puis drone gardé, lus après la demande `ShopDrawn`. */
 	TSharedPtr<const FDroneSimModel> ShopModels[2];
 	int32 ShopDrawn = INDEX_NONE;
-	/** Une demande a pu changer un drone ou son contrôle. */
-	bool bShopWrote = false;
 	int32 ContentsRead = 0;
 	bool bBetaflight = false;
 	bool bTimeTrial = false, bVersus = false, bDuel = false;

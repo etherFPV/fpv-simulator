@@ -402,6 +402,19 @@ TUniquePtr<FDroneSimWorkshop> UDroneSimSubsystem::OpenWorkshop(FString& OutError
 void UDroneSimSubsystem::CloseWorkshop(TUniquePtr<FDroneSimWorkshop> Workshop)
 {
 	Workshop->Do(FDroneSimWorkshop::EAction::Stop);
+	if (!Workshop->HasWritten())
+	{
+		// Rien n'a changé : la bibliothèque sert encore, et une relecture déjà demandée aussi.
+		Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Shop = MoveTemp(Workshop)]() mutable
+			{
+				if (Before.IsValid())
+				{
+					Before.Wait();
+				}
+				Shop.Reset();
+			});
+		return;
+	}
 	TSharedPtr<FDroneLibrary> Unused = MoveTemp(Fresh);
 	Fresh = MakeShared<FDroneLibrary>();
 	Closing = Async(EAsyncExecution::Thread, [Before = MoveTemp(Closing), Old = MoveTemp(Unused), Shop = MoveTemp(Workshop), New = Fresh, Player = ProfileFolder()]() mutable

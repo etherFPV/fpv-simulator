@@ -111,7 +111,7 @@ FString FDroneUiModel::ShopFigures() const
 	const FString Verdict = Texts.Get(ShopRefusal() ? TEXT("atelier.avis.impossible") : bUnbalanced ? TEXT("atelier.avis.desequilibre") : TEXT("atelier.avis.possible"));
 	const FDroneUiReport& After = *Shop.After;
 	const FString Balance = Texts.Get(TEXT("atelier.repartition"), { { TEXT("avant"), Number(100 * After.FrontShare, 0) }, { TEXT("arriere"), Number(100 - FMath::RoundToDouble(100 * After.FrontShare), 0) } });
-	const FString Agility = !Shop.Before || Shop.Before->Agility.GetMin() <= 0 ? FString() : TEXT(" ") + Texts.Get(TEXT("atelier.vivacite"), { { TEXT("roulis"), Against(After.Agility.X, Shop.Before->Agility.X) }, { TEXT("tangage"), Against(After.Agility.Y, Shop.Before->Agility.Y) } });
+	const FString Agility = Shop.Origin.GetMin() <= 0 ? FString() : TEXT(" ") + Texts.Get(TEXT("atelier.vivacite"), { { TEXT("roulis"), Against(After.Agility.X, Shop.Origin.X) }, { TEXT("tangage"), Against(After.Agility.Y, Shop.Origin.Y) } });
 	return Verdict + TEXT(" ") + Balance + Agility + TEXT(" ") + Texts.Get(TEXT("atelier.calcule"));
 }
 
@@ -452,6 +452,10 @@ FString FDroneUiModel::ShopEffect() const
 	{
 		Say(TEXT("atelier.sans_avant"));
 	}
+	if (const int32 Tilt = Pilot.Options[EDroneUiOption::Tilt]; !bDetails && Tilt >= 0 && Row == ShopSizeRow + (int32)EDroneUiSize::Camera)
+	{
+		Out.Add(Texts.Get(TEXT("atelier.camera.fixe"), { { TEXT("n"), LexToString(Tilt) } }));
+	}
 	if (Out.IsEmpty())
 	{
 		static const TCHAR* Keys[] = { TEXT("atelier.onglet.detail"), TEXT("atelier.drone.detail"), TEXT("atelier.piece.detail"), TEXT("atelier.piece.detail"), TEXT("atelier.piece.detail"), TEXT("atelier.chassis.detail"), TEXT("atelier.bras.detail"), TEXT("atelier.bras.detail"), TEXT("atelier.place.detail"), TEXT("atelier.camera.detail"), TEXT("atelier.garder.detail"), TEXT("atelier.details.detail"), TEXT("atelier.verifier.detail"), TEXT("atelier.voler.detail") };
@@ -618,10 +622,15 @@ void FDroneUiModel::SyncShop()
 	{
 		Drawn = Shop.Draft;
 		// À l'ouverture, et dans « Ton drone » : celui que le pilote vole, s'il vient d'ici.
-		const int32 Own = bShopOpened && !bHangar ? INDEX_NONE : Shop.Drones.IndexOfByPredicate([&](const FDroneUiBuild& One) { return !One.Id.IsEmpty() && One.Id.Equals(Pilot.Choice.Drone, ESearchCase::CaseSensitive); });
-		const bool bAgain = bShopOpened && Own == Drawn.Drone;
-		bShopOpened = bShopOpened || Shop.Drones.Num() > 0;
-		if (Own != INDEX_NONE && !bAgain)
+		int32 Own = Drawn.Drone;
+		if (Shop.Drones.IsValidIndex(Own) && (bHangar || !bShopOpened))
+		{
+			const int32 Known = Shop.Drones.IndexOfByPredicate([&](const FDroneUiBuild& One) { return !One.Id.IsEmpty() && One.Id.Equals(Pilot.Choice.Drone, ESearchCase::CaseSensitive); });
+			// Déjà ouvert dans « Ton drone » pour en montrer un autre : un drone livré repart du modèle.
+			Own = Known != INDEX_NONE ? Known : bHangar ? Own : ShopModel();
+			bShopOpened = !bHangar;
+		}
+		if (Own != Drawn.Drone)
 		{
 			TakeDrone(Own);
 		}

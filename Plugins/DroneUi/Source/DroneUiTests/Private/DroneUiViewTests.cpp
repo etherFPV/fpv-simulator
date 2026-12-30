@@ -1,11 +1,14 @@
 // Copyright 2026 etherFPV contributors. Apache-2.0.
 #include "Algo/AnyOf.h"
 #include "AssetCompilingManager.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "DroneSimStage.h"
 #include "DroneSimWorkshop.h"
 #include "DroneUiStyle.h"
 #include "DroneUiTestTools.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Fonts/FontMeasure.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
 #include "Framework/Application/SlateApplication.h"
@@ -19,6 +22,7 @@
 #include "RHICommandList.h"
 #include "RenderingThread.h"
 #include "SDroneUi.h"
+#include "TextureResource.h"
 #include "Widgets/SVirtualWindow.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -67,6 +71,8 @@ struct FDroneUiCase
 	int32 Problem = 0;
 	/** Changé une fois les gestes faits. */
 	void (*After)(FDroneUiFakeBackend&) = nullptr;
+	/** Angle de caméra des réglages ; -1 : celui du drone. */
+	int32 Tilt = -1;
 };
 
 static TArray<FDroneUiCase> Cases()
@@ -310,6 +316,8 @@ static TArray<FDroneUiCase> Cases()
 	}
 	Shop(TEXT("forme-deadcat"), { Right, Down, Left });
 	Shop(TEXT("forme-desequilibre"), { Right, Down, Left, Down, Down, Down, Right, Right, Right });
+	Shop(TEXT("forme-camera"), { Right, Down, Down, Down, Down, Down });
+	Out.Last().Tilt = 30;
 	Shop(TEXT("forme-refus"), { Right, Down, Down, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right, Right });
 	Shop(TEXT("atelier-ferme"), {}, [](FDroneUiFakeBackend& F) { F.FakeWorkshop.Problem = 12; });
 	const TArray<EDroneUiAction> Problems = { Down, Down, Down, Down, Down, Accept };
@@ -359,6 +367,7 @@ static TSharedRef<FDroneUiModel> Play(const FDroneUiCase& Case, const FDroneUiTe
 	FDroneUiPrefs Prefs;
 	Prefs.bNight = Case.bNight;
 	Prefs.Choice.Map = Case.SavedMap;
+	Prefs.Options[EDroneUiOption::Tilt] = Case.Tilt;
 	const TSharedRef<FDroneUiModel> Model = MakeShared<FDroneUiModel>(Fake, Texts, Prefs);
 	for (const EDroneUiAction Action : Case.Path)
 	{
@@ -667,6 +676,21 @@ struct FDroneUiRealPieces
 			FPlatformProcess::Sleep(0.002f);
 		}
 	}
+	/** Le drone de départ, avec deux longueurs de bras avant. */
+	TPair<TSharedPtr<const FDroneSimModel>, TSharedPtr<const FDroneSimModel>> Arms(double First, double Second)
+	{
+		auto One = [&](double Front)
+		{
+			const int32 Same[] = { INDEX_NONE, INDEX_NONE, INDEX_NONE };
+			FDroneSimWorkshop::FShape Shape = Shop->Drones()[0].Shape;
+			Shape.Sizes[0] = Front;
+			Shop->Try(0, Same, Shape);
+			Wait();
+			return Shop->Model(false);
+		};
+		const TSharedPtr<const FDroneSimModel> A = One(First);
+		return { A, One(Second) };
+	}
 	void Draw(FDroneUiFakeBackend& Fake)
 	{
 		const FDroneUiWorkshop& W = Fake.FakeWorkshop;
@@ -715,6 +739,39 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	};
 	FDroneUiRealPieces Pieces;
 	TestTrue(TEXT("vraies pièces"), Pieces.Shop.IsValid() && Pieces.Shop->Model(true).IsValid());
+	if (Pieces.Shop)
+	{
+		// Bras allongés : les pièces déplacées donnent la même image que refaites.
+		const auto Steps = Pieces.Arms(0.095, 0.12);
+		auto Pixels = [](std::initializer_list<TSharedPtr<const FDroneSimModel>> Models)
+		{
+			FDroneSimStage Stage;
+			Stage.Dress(FDroneSimLook());
+			TArray<FLinearColor> Out;
+			for (const TSharedPtr<const FDroneSimModel>& Model : Models)
+			{
+				FDroneSimStage::FView View;
+				View.Turn = 0.1;
+				View.Apart = 0.5;
+				Stage.Show(Model);
+				Stage.Paint(View, FIntPoint(320, 200));
+				Stage.Image()->GameThread_GetRenderTargetResource()->ReadLinearColorPixels(Out);
+			}
+			return Out;
+		};
+		auto Apart = [](const TArray<FLinearColor>& A, const TArray<FLinearColor>& B)
+		{
+			int32 Out = A.Num() == B.Num() ? 0 : MAX_int32;
+			for (int32 i = 0; Out < MAX_int32 && i < A.Num(); ++i)
+			{
+				Out += !A[i].Equals(B[i], 0.05f);
+			}
+			return Out;
+		};
+		const TArray<FLinearColor> Fresh = Pixels({ Steps.Value });
+		const int32 Moved = Apart(Pixels({ Steps.Key, Steps.Value }), Fresh), Different = Apart(Pixels({ Steps.Key }), Fresh);
+		TestTrue(FString::Printf(TEXT("pièces déplacées : %d points faux, %d entre les deux formes"), Moved, Different), Different > 1000 && Moved < Different / 50);
+	}
 	TArray<FShot> Shots = {
 		{ TEXT("accueil"), {} },
 		{ TEXT("avant-le-vol"), { Accept, Down, Accept, Down } },
@@ -728,7 +785,7 @@ bool FDroneUiCapturesTest::RunTest(const FString&)
 	// Les écrans des réglages, par leur nom dans Cases().
 	for (const FDroneUiCase& Case : Cases())
 	{
-		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("etabli-0"), TEXT("etabli-connecte"), TEXT("etabli-absent"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler"), TEXT("forme-1"), TEXT("forme-2"), TEXT("forme-5"), TEXT("forme-deadcat"), TEXT("forme-desequilibre"), TEXT("forme-refus") };
+		static const TCHAR* Wanted[] = { TEXT("drone-jamais"), TEXT("drone-change"), TEXT("drone-tien"), TEXT("drone-sans-appareil"), TEXT("lecons-essais"), TEXT("lecons-conseil"), TEXT("vol-ancien-record"), TEXT("vol-vent"), TEXT("vol-vent-calcul"), TEXT("catalogue-meteo"), TEXT("reglages"), TEXT("commandes"), TEXT("commandes-manette"), TEXT("commandes-mode"), TEXT("etalonnage-3"), TEXT("image"), TEXT("image-essai"), TEXT("son"), TEXT("etabli-0"), TEXT("etabli-connecte"), TEXT("etabli-absent"), TEXT("betaflight-0"), TEXT("betaflight-refus"), TEXT("betaflight-tenu"), TEXT("rates"), TEXT("angle"), TEXT("versions"), TEXT("osd"), TEXT("acces"), TEXT("problemes-0"), TEXT("atelier"), TEXT("atelier-effet"), TEXT("atelier-refus"), TEXT("atelier-vol"), TEXT("atelier-details"), TEXT("atelier-controles"), TEXT("atelier-rate-voler"), TEXT("forme-1"), TEXT("forme-2"), TEXT("forme-5"), TEXT("forme-deadcat"), TEXT("forme-desequilibre"), TEXT("forme-camera"), TEXT("forme-refus") };
 		if (Algo::AnyOf(Wanted, [&](const TCHAR* One) { return Case.Name == One; }))
 		{
 			Shots.Add({ Case.Name, {}, TEXT("fr"), 1, EDroneUiDevice::Radio, Case });
@@ -803,6 +860,40 @@ bool FDroneUiCostTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("écran et vraies pièces"), Case && Pieces.Shop.IsValid()))
 	{
 		return false;
+	}
+	// Un pas de bras, touche tenue : nouvelles formes des bras et des hélices, sur le fil du jeu.
+	{
+		const auto Steps = Pieces.Arms(0.115, 0.116);
+		if (!TestTrue(TEXT("deux longueurs"), Steps.Key && Steps.Value))
+		{
+			return false;
+		}
+		FDroneSimStage Stage;
+		Stage.Dress(FDroneSimLook());
+		TArray<double> Times;
+		for (int32 i = 0; i < 101; ++i)
+		{
+			const double Start = FPlatformTime::Seconds();
+			Stage.Show(i % 2 ? Steps.Value : Steps.Key);
+			Times.Add(1000 * (FPlatformTime::Seconds() - Start));
+			Stage.Paint({}, FIntPoint(980, 560));
+			FlushRenderingCommands();
+		}
+		// Le jeu finit ces tâches à chaque image. Jamais prête, les menus repeindraient sans fin.
+		const double Began = FPlatformTime::Seconds();
+		while (!Stage.IsReady() && FPlatformTime::Seconds() < Began + 5)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FAssetCompilingManager::Get().ProcessAsyncTasks();
+			FPlatformProcess::Sleep(0.001f);
+		}
+		TestTrue(TEXT("matière prête"), Stage.IsReady());
+		UE_LOG(LogTemp, Display, TEXT("DRONEUI_COUT matiere_prete_ms=%.1f"), 1000 * (FPlatformTime::Seconds() - Began));
+		// Le premier pose tout le drone.
+		const double Whole = Times[0];
+		Times.RemoveAt(0);
+		Times.Sort();
+		UE_LOG(LogTemp, Display, TEXT("DRONEUI_COUT pas_de_bras tout_ms=%.2f mediane_ms=%.2f lente_ms=%.2f"), Whole, Times[50], Times[98]);
 	}
 	for (const FVector2D& Panel : { FVector2D(1920, 1080), FVector2D(1280, 720) })
 	{

@@ -1659,6 +1659,8 @@ pub struct DsWorkshopView {
     pub shape_high: DsWorkshopShape,
     /// Point de départ de chaque disposition, `DS_LAYOUT_X` d'abord ; la caméra ne change pas.
     pub shape_starts: [DsWorkshopShape; 3],
+    /// Vivacité (`agility`) du drone livré dont celui-ci vient ; 0 : inconnue.
+    pub origin_agility: [f64; 2],
 }
 
 const _: () = {
@@ -1674,7 +1676,7 @@ const _: () = {
     assert!(size_of::<DsWorkshopFinding>() == 32);
     assert!(size_of::<DsWorkshopDrone>() == 272);
     assert!(size_of::<DsWorkshopPart>() == 120);
-    assert!(size_of::<DsWorkshopView>() == 1104);
+    assert!(size_of::<DsWorkshopView>() == 1120);
     assert!(size_of::<DsTuningVersion>() == 16);
     assert!(size_of::<DsTunerView>() == 280);
     assert!(offset_of!(DsTuning, angle_limit) == 52);

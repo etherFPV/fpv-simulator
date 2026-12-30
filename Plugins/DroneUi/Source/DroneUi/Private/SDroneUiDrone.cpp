@@ -15,94 +15,6 @@ constexpr double DroneTurn = 14, DronePush = 120, DroneBlades = 0.12, DroneBurst
 /** Secondes sans tourner seul après un geste du pilote. */
 constexpr double DroneRest = 4, DroneFresh = 0.5;
 
-struct FOutline
-{
-	/** Lignes brisées, en cm du drone. */
-	TArray<TArray<FVector>> Lines;
-};
-
-TArray<const FDroneSimPiece*> Of(const FDroneSimModel& Model, const TCHAR* Start)
-{
-	TArray<const FDroneSimPiece*> Out;
-	for (const FDroneSimPiece& One : Model.Pieces)
-	{
-		if (One.Slot.StartsWith(Start, ESearchCase::CaseSensitive))
-		{
-			Out.Add(&One);
-		}
-	}
-	return Out;
-}
-
-FBox BoxOf(const FDroneSimPiece& Piece)
-{
-	FBox Out(ForceInit);
-	for (int32 i = 0; i < Piece.Num(); ++i)
-	{
-		Out += Piece.At(i);
-	}
-	return Out;
-}
-
-/** Cercle d'hélice, axe de bras ou boîte de batterie. */
-TArray<TArray<FVector>> OutlineOf(const FDroneSimPiece& Piece)
-{
-	TArray<TArray<FVector>> Out;
-	if (Piece.Slot.StartsWith(TEXT("prop.")))
-	{
-		double Radius = 0;
-		for (int32 i = 0; i < Piece.Num(); ++i)
-		{
-			Radius = FMath::Max(Radius, (Piece.At(i) - Piece.Center).Size());
-		}
-		FVector Side, Other;
-		Piece.Axis.FindBestAxisVectors(Side, Other);
-		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
-		for (int32 i = 0; i <= 48; ++i)
-		{
-			const double A = 2 * UE_PI * i / 48;
-			Ring.Add(Piece.Center + Radius * (FMath::Cos(A) * Side + FMath::Sin(A) * Other));
-		}
-		return Out;
-	}
-	const FBox Box = BoxOf(Piece);
-	if (Piece.Slot.StartsWith(TEXT("arm.")))
-	{
-		// De l'angle le plus proche du corps au plus lointain.
-		const FVector Middle = Box.GetCenter();
-		const double X = FMath::Sign(Middle.X) * Box.GetExtent().X, Y = FMath::Sign(Middle.Y) * Box.GetExtent().Y;
-		Out.Add({ Middle - FVector(X, Y, 0), Middle + FVector(X, Y, 0) });
-		return Out;
-	}
-	const FVector A = Box.Min, B = Box.Max;
-	Out.Add({ A, FVector(B.X, A.Y, A.Z), FVector(B.X, B.Y, A.Z), FVector(A.X, B.Y, A.Z), A, FVector(A.X, A.Y, B.Z), FVector(B.X, A.Y, B.Z), B, FVector(A.X, B.Y, B.Z), FVector(A.X, A.Y, B.Z) });
-	Out.Add({ FVector(B.X, A.Y, A.Z), FVector(B.X, A.Y, B.Z) });
-	Out.Add({ FVector(B.X, B.Y, A.Z), B });
-	Out.Add({ FVector(A.X, B.Y, A.Z), FVector(A.X, B.Y, B.Z) });
-	return Out;
-}
-
-/** Ce qui a bougé ou changé de taille, dans la forme d'origine. */
-TArray<TArray<FVector>> Moved(const FDroneSimModel& Kept, const FDroneSimModel& Draft)
-{
-	TArray<TArray<FVector>> Out;
-	for (const TCHAR* Start : { TEXT("prop."), TEXT("arm."), TEXT("battery") })
-	{
-		const TArray<const FDroneSimPiece*> Was = Of(Kept, Start), Is = Of(Draft, Start);
-		for (int32 i = 0; i < Was.Num(); ++i)
-		{
-			const TArray<TArray<FVector>> Lines = OutlineOf(*Was[i]);
-			const TArray<TArray<FVector>> Now = Is.IsValidIndex(i) ? OutlineOf(*Is[i]) : TArray<TArray<FVector>>();
-			// Un demi-millimètre ne se voit pas.
-			if (Now.IsEmpty() || !Lines[0][0].Equals(Now[0][0], 0.05) || !Lines[0].Last(1).Equals(Now[0].Last(1), 0.05))
-			{
-				Out.Append(Lines);
-			}
-		}
-	}
-	return Out;
-}
-
 /** Tirets de la même longueur à l'écran. */
 void Dash(FDroneUiMesh& Mesh, const TArray<FVector2D>& Path, double Width, FColor Color)
 {
@@ -195,7 +107,8 @@ void SDroneUiDrone::Tick(const FGeometry& Geometry, const double Now, const floa
 	View.Yaw = FMath::Fmod(View.Yaw + 360, 360.0);
 	View.Turn = bStill ? 0 : FMath::Frac(View.Turn + Step * DroneBlades);
 	View.Apart = bStill ? bApart : FMath::Clamp(View.Apart + (bApart ? Step : -Step) * DroneBurst, 0.0, 1.0);
-	if (bDirty)
+	// Tant que la matière n'est pas prête, puis encore un peu : l'image peinte au repos doit être la bonne.
+	if (bDirty || (Stage && !Stage->IsReady()))
 	{
 		FreshUntil = Now + DroneFresh;
 		bDirty = false;
@@ -230,7 +143,7 @@ int32 SDroneUiDrone::OnPaint(const FPaintArgs&, const FGeometry& Geometry, const
 	Mesh.Pixel = 1 / Geometry.GetAccumulatedLayoutTransform().GetScale();
 	if (Kept && Kept != Draft)
 	{
-		for (const TArray<FVector>& Line : Moved(*Kept, *Draft))
+		for (const TArray<FVector>& Line : FDroneSimStage::Moved(*Kept, *Draft))
 		{
 			Dash(Mesh, FDroneSimStage::Project(*Painted, Line, Size), 2, Theme.Ink);
 		}

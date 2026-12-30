@@ -204,6 +204,16 @@ bool FDroneSimPiecesTest::RunTest(const FString&)
 	TestTrue(TEXT("gauche"), Seen[1].X < Seen[0].X - 20);
 	TestTrue(TEXT("haut"), Seen[2].Y < Seen[0].Y - 20);
 
+	// Bras avant allongés : leurs deux hélices et leurs deux axes se tracent, rien d'autre.
+	int32 Axes = 0, Rings = 0;
+	const TArray<TArray<FVector>> Traced = FDroneSimStage::Moved(*Kept, *Draft);
+	for (const TArray<FVector>& Line : Traced)
+	{
+		(Line.Num() == 2 ? Axes : Rings) += 1;
+	}
+	TestTrue(FString::Printf(TEXT("forme d'origine : %d axes, %d cercles"), Axes, Rings), Axes == 2 && Rings == 2);
+	TestEqual(TEXT("rien de changé, rien de tracé"), FDroneSimStage::Moved(*Kept, *Kept).Num(), 0);
+
 	// Assemblé ou éclaté, le drone entier tient dans l'image, à tout angle et dans un panneau large ou étroit ; il la remplit.
 	for (const FVector2D& Panel : { FVector2D(980, 560), FVector2D(400, 600) })
 	{

@@ -49,7 +49,7 @@ EDroneUiPrepared FDroneUiSimBackend::Prepared(const FString& Drone, const FStrin
 
 void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 {
-	if (Shop && bShopWrote && ShopSeen.bKept && !ShopSeen.bBusy)
+	if (Shop && Shop->HasWritten() && ShopSeen.bKept && !ShopSeen.bBusy)
 	{
 		// La liste se relit hors du fil du jeu : montrer déjà le drone gardé, sans sa masse, qu'elle dira.
 		const FDroneUiBuild& Kept = ShopSeen.Drones[ShopSeen.Draft.Drone];
@@ -68,7 +68,6 @@ void FDroneUiSimBackend::KeepWorkshop(bool bKeep)
 	ShopModels[0].Reset();
 	ShopModels[1].Reset();
 	ShopDrawn = INDEX_NONE;
-	bShopWrote = false;
 	// Ouvert à la première lecture : le précédent, ou un vol, se ferme peut-être encore.
 	ShopSeen.bBusy = bKeep;
 }
@@ -131,6 +130,7 @@ FDroneUiWorkshop FDroneUiSimBackend::Workshop()
 	}
 	ShopSeen.Before = FromWorkshop(View.Before);
 	ShopSeen.After = FromWorkshop(View.After);
+	ShopSeen.Origin = View.Origin;
 	ShopSeen.Findings.Reset();
 	for (const FDroneSimWorkshop::FFinding& One : View.Findings)
 	{
@@ -156,7 +156,6 @@ void FDroneUiSimBackend::WorkshopDo(EDroneUiWorkshopAction Action)
 {
 	if (Shop)
 	{
-		bShopWrote |= Action != EDroneUiWorkshopAction::Stop;
 		Shop->Do((FDroneSimWorkshop::EAction)Action);
 	}
 }

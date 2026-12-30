@@ -39,6 +39,8 @@ public:
 
 		bool operator==(const FView&) const = default;
 	};
+	/** Matières et formes prêtes : avant, Unreal peint une matière provisoire, ou rien. */
+	bool IsReady() const;
 	/** Peint l'image. `Size` : celle de l'écran ; l'image est deux fois plus grande, pour des bords doux. */
 	void Paint(const FView& View, const FIntPoint& Size);
 	UTextureRenderTarget2D* Image() const;
@@ -46,6 +48,8 @@ public:
 	static TArray<FVector2D> Project(const FView& View, const TArray<FVector>& Points, const FVector2D& Size);
 	/** Agrandit la place pour ce drone, assemblé (0) ou éclaté (1). */
 	static void Fit(FRoom& Room, const FDroneSimModel& Model, double Apart);
+	/** Ce que le brouillon a bougé ou changé de taille, tel que gardé : cercles d'hélices, axes de bras, boîte de batterie. */
+	static TArray<TArray<FVector>> Moved(const FDroneSimModel& Kept, const FDroneSimModel& Draft);
 
 private:
 	struct FParts;

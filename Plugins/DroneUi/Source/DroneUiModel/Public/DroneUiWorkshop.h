@@ -121,6 +121,8 @@ struct FDroneUiWorkshop
 	bool bKept = false;
 	/** Le drone tel qu'il est gardé, puis le brouillon. Vides s'ils n'ont pas pu être calculés. */
 	TOptional<FDroneUiReport> Before, After;
+	/** Vivacité du drone livré dont celui-ci vient ; 0 : inconnue. */
+	FVector2D Origin = FVector2D::ZeroVector;
 	/** Les refus d'abord. */
 	TArray<FDroneUiFinding> Findings;
 

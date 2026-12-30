@@ -64,6 +64,8 @@ void FDroneUiFakeBackend::Judge(const FDroneUiDraft& Wanted)
 	};
 	W.Before = Report(Drone.Parts, Drone.Shape);
 	W.After = Report(W.Draft.Parts, W.Draft.Shape);
+	const TOptional<FDroneUiReport> Origin = Report(W.Drones[0].Parts, W.Drones[0].Shape);
+	W.Origin = Origin ? Origin->Agility : FVector2D::ZeroVector;
 	W.Problem = W.After ? 0 : 11;
 	if (W.Draft.Parts[0] == 2)
 	{

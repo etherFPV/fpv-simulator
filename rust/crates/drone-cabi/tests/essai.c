@@ -62,7 +62,7 @@ _Static_assert(sizeof(DsWorkshopReport) == 136, "DsWorkshopReport");
 _Static_assert(sizeof(DsWorkshopFinding) == 32, "DsWorkshopFinding");
 _Static_assert(sizeof(DsWorkshopDrone) == 272, "DsWorkshopDrone");
 _Static_assert(sizeof(DsWorkshopPart) == 120, "DsWorkshopPart");
-_Static_assert(sizeof(DsWorkshopView) == 1104, "DsWorkshopView");
+_Static_assert(sizeof(DsWorkshopView) == 1120, "DsWorkshopView");
 _Static_assert(sizeof(DsWorkshopShape) == 40, "DsWorkshopShape");
 _Static_assert(sizeof(DsWorkshopPiece) == 96, "DsWorkshopPiece");
 _Static_assert(sizeof(DsWorkshopModel) == 40, "DsWorkshopModel");

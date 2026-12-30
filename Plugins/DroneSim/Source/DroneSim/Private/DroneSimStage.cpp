@@ -8,6 +8,7 @@
 #include "DroneSimWorkshop.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/ConvexHull2d.h"
 #include "PreviewScene.h"
@@ -72,6 +73,87 @@ FTransform StageCamera(const FDroneSimStage::FView& View, const FVector2D& Size)
 }
 }
 
+namespace
+{
+TArray<const FDroneSimPiece*> Of(const FDroneSimModel& Model, const TCHAR* Start)
+{
+	TArray<const FDroneSimPiece*> Out;
+	for (const FDroneSimPiece& One : Model.Pieces)
+	{
+		if (One.Slot.StartsWith(Start, ESearchCase::CaseSensitive))
+		{
+			Out.Add(&One);
+		}
+	}
+	return Out;
+}
+
+FBox BoxOf(const FDroneSimPiece& Piece)
+{
+	FBox Out(ForceInit);
+	for (int32 i = 0; i < Piece.Num(); ++i)
+	{
+		Out += Piece.At(i);
+	}
+	return Out;
+}
+
+/** Cercle d'hélice, axe de bras ou boîte de batterie. */
+TArray<TArray<FVector>> OutlineOf(const FDroneSimPiece& Piece)
+{
+	TArray<TArray<FVector>> Out;
+	if (Piece.Slot.StartsWith(TEXT("prop.")))
+	{
+		double Radius = 0;
+		for (int32 i = 0; i < Piece.Num(); ++i)
+		{
+			Radius = FMath::Max(Radius, (Piece.At(i) - Piece.Center).Size());
+		}
+		FVector Side, Other;
+		Piece.Axis.FindBestAxisVectors(Side, Other);
+		TArray<FVector>& Ring = Out.AddDefaulted_GetRef();
+		for (int32 i = 0; i <= 48; ++i)
+		{
+			const double A = 2 * UE_PI * i / 48;
+			Ring.Add(Piece.Center + Radius * (FMath::Cos(A) * Side + FMath::Sin(A) * Other));
+		}
+		return Out;
+	}
+	const FBox Box = BoxOf(Piece);
+	if (Piece.Slot.StartsWith(TEXT("arm.")))
+	{
+		// De l'angle le plus proche du corps au plus lointain.
+		const FVector Middle = Box.GetCenter();
+		const double X = FMath::Sign(Middle.X) * Box.GetExtent().X, Y = FMath::Sign(Middle.Y) * Box.GetExtent().Y;
+		Out.Add({ Middle - FVector(X, Y, 0), Middle + FVector(X, Y, 0) });
+		return Out;
+	}
+	const FVector A = Box.Min, B = Box.Max;
+	Out.Add({ A, FVector(B.X, A.Y, A.Z), FVector(B.X, B.Y, A.Z), FVector(A.X, B.Y, A.Z), A, FVector(A.X, A.Y, B.Z), FVector(B.X, A.Y, B.Z), B, FVector(A.X, B.Y, B.Z), FVector(A.X, A.Y, B.Z) });
+	Out.Add({ FVector(B.X, A.Y, A.Z), FVector(B.X, A.Y, B.Z) });
+	Out.Add({ FVector(B.X, B.Y, A.Z), B });
+	Out.Add({ FVector(A.X, B.Y, A.Z), FVector(A.X, B.Y, B.Z) });
+	return Out;
+}
+
+/** Vrai si c'est la même forme, au plus déplacée. Tolérance d'un micromètre. */
+bool SameShape(const FDroneSimPiece& A, const FDroneSimPiece& B)
+{
+	if (A.Vertices.Num() != B.Vertices.Num() || A.Roles != B.Roles || A.Triangles != B.Triangles)
+	{
+		return false;
+	}
+	for (int32 i = 3; i < A.Vertices.Num(); ++i)
+	{
+		if (FMath::Abs((A.Vertices[i] - A.Vertices[i % 3]) - (B.Vertices[i] - B.Vertices[i % 3])) > 1e-6f)
+		{
+			return false;
+		}
+	}
+	return A.Num() > 0;
+}
+}
+
 struct FDroneSimStage::FParts
 {
 	FPreviewScene Scene{ FPreviewScene::ConstructionValues().SetCreateDefaultLighting(false).SetEditor(false).SetTransactional(false).SetCreatePhysicsScene(false) };
@@ -88,6 +170,8 @@ struct FDroneSimStage::FParts
 	TSharedPtr<const FDroneSimModel> Model;
 	/** Un par morceau de `Model`. */
 	TArray<UStaticMeshComponent*> Shapes;
+	/** Déplacement de chaque forme depuis sa création : une longueur de bras fait glisser moteurs et hélices sans les refaire. */
+	TArray<FVector> Slides;
 	TOptional<FDroneSimLook> Look;
 
 	template <class T> T* Make()
@@ -157,14 +241,18 @@ void FDroneSimStage::Show(const TSharedPtr<const FDroneSimModel>& Model)
 	const TSharedPtr<const FDroneSimModel> Before = Parts->Model;
 	TArray<UStaticMeshComponent*> Old = MoveTemp(Parts->Shapes);
 	Parts->Model = Model;
+	const TArray<FVector> Slid = MoveTemp(Parts->Slides);
 	Parts->Shapes.Reset();
+	Parts->Slides.Reset();
 	for (int32 i = 0; Model && i < Model->Pieces.Num(); ++i)
 	{
 		const FDroneSimPiece& Piece = Model->Pieces[i];
 		UStaticMeshComponent* Shape = nullptr;
-		if (Old.IsValidIndex(i) && Before->Pieces[i].Vertices == Piece.Vertices && Before->Pieces[i].Roles == Piece.Roles && Before->Pieces[i].Triangles == Piece.Triangles)
+		FVector Slide = FVector::ZeroVector;
+		if (Old.IsValidIndex(i) && SameShape(Before->Pieces[i], Piece))
 		{
 			Shape = Old[i];
+			Slide = Slid[i] + Piece.At(0) - Before->Pieces[i].At(0);
 			Old[i] = nullptr;
 		}
 		else
@@ -175,6 +263,7 @@ void FDroneSimStage::Show(const TSharedPtr<const FDroneSimModel>& Model)
 			Parts->Scene.AddComponent(Shape, FTransform::Identity);
 		}
 		Parts->Shapes.Add(Shape);
+		Parts->Slides.Add(Slide);
 	}
 	for (UStaticMeshComponent* One : Old)
 	{
@@ -200,6 +289,28 @@ void FDroneSimStage::Dress(const FDroneSimLook& Look)
 	Parts->Wear();
 }
 
+bool FDroneSimStage::IsReady() const
+{
+	if (Parts->Paints.IsEmpty() || !Parts->Paints[0].IsValid())
+	{
+		return false;
+	}
+	const UMaterial* Base = Parts->Paints[0]->GetMaterial();
+	// `IsComplete` reste faux même une fois l'image juste : seul le temps de compilation compte.
+	if (!Base || Base->IsCompiling())
+	{
+		return false;
+	}
+	for (const UStaticMeshComponent* One : Parts->Shapes)
+	{
+		if (One->IsPSOPrecaching() || One->GetStaticMesh()->IsCompiling())
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 void FDroneSimStage::Paint(const FView& View, const FIntPoint& Size)
 {
 	const FIntPoint Wanted(FMath::Clamp(2 * Size.X, 16, 4096), FMath::Clamp(2 * Size.Y, 16, 4096));
@@ -213,7 +324,7 @@ void FDroneSimStage::Paint(const FView& View, const FIntPoint& Size)
 	{
 		const FDroneSimPiece& Piece = Parts->Model->Pieces[i];
 		const FQuat Turn(Piece.Axis, 2 * UE_PI * View.Turn * Piece.Spin);
-		Parts->Shapes[i]->SetWorldTransform(FTransform(Turn, Piece.Center - Turn.RotateVector(Piece.Center) + View.Apart * Piece.Apart));
+		Parts->Shapes[i]->SetWorldTransform(FTransform(Turn, Piece.Center + Turn.RotateVector(Parts->Slides[i] - Piece.Center) + View.Apart * Piece.Apart));
 	}
 	const FTransform Camera = StageCamera(View, FVector2D(Size));
 	Parts->Camera->SetWorldTransform(Camera);
@@ -265,4 +376,24 @@ void FDroneSimStage::Fit(FRoom& Room, const FDroneSimModel& Model, double Apart)
 	{
 		Room.Add(All[i]);
 	}
+}
+
+TArray<TArray<FVector>> FDroneSimStage::Moved(const FDroneSimModel& Kept, const FDroneSimModel& Draft)
+{
+	TArray<TArray<FVector>> Out;
+	for (const TCHAR* Start : { TEXT("prop."), TEXT("arm."), TEXT("battery") })
+	{
+		const TArray<const FDroneSimPiece*> Was = Of(Kept, Start), Is = Of(Draft, Start);
+		for (int32 i = 0; i < Was.Num(); ++i)
+		{
+			const TArray<TArray<FVector>> Lines = OutlineOf(*Was[i]);
+			const TArray<TArray<FVector>> Now = Is.IsValidIndex(i) ? OutlineOf(*Is[i]) : TArray<TArray<FVector>>();
+			// Un demi-millimètre ne se voit pas.
+			if (Now.IsEmpty() || !Lines[0][0].Equals(Now[0][0], 0.05) || !Lines[0].Last().Equals(Now[0].Last(), 0.05))
+			{
+				Out.Append(Lines);
+			}
+		}
+	}
+	return Out;
 }

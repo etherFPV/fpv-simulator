@@ -2669,6 +2669,10 @@ typedef struct DsWorkshopView {
    Point de départ de chaque disposition, `DS_LAYOUT_X` d'abord ; la caméra ne change pas.
    */
   struct DsWorkshopShape shape_starts[3];
+  /*
+   Vivacité (`agility`) du drone livré dont celui-ci vient ; 0 : inconnue.
+   */
+  double origin_agility[2];
 } DsWorkshopView;
 
 /*

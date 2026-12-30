@@ -74,6 +74,8 @@ public:
 		int32 Parts[Slots] = {};
 		FShape Shape, Low, High, Starts[3];
 		TOptional<FReport> Before, After;
+		/** Vivacité du drone livré dont celui-ci vient ; 0 : inconnue. */
+		FVector2D Origin = FVector2D::ZeroVector;
 		TArray<FFinding> Findings;
 	};
 	struct FDrone
@@ -110,8 +112,11 @@ public:
 	/** Dessin du drone gardé, ou du brouillon. Nul pendant une demande, ou si rien ne se dessine. */
 	TSharedPtr<const FDroneSimModel> Model(bool bKept) const;
 	void Do(EAction Action);
+	/** Une demande a pu changer un drone ou son contrôle. */
+	bool HasWritten() const { return bWritten; }
 
 private:
 	explicit FDroneSimWorkshop(DsWorkshop* In) : Workshop(In) {}
 	DsWorkshop* Workshop;
+	bool bWritten = false;
 };
