@@ -22,7 +22,7 @@ dscol = { path = "crates/dscol" }
 evdev = "0.13"
 ed25519-dalek = { version = "3", default-features = false, features = ["fast"] }
 flate2 = "1.1"
-glam = "0.33"
+glam = "0.34"
 gltf = { version = "1.4.1", default-features = false, features = ["utils"] }
 # Jour local, sur tous les systèmes.
 jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }

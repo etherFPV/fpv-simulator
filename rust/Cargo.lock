@@ -252,7 +252,7 @@ dependencies = [
  "drone-shape",
  "drone-spec",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "hangar-core",
  "map-format",
  "weather",
@@ -267,7 +267,7 @@ dependencies = [
  "drone-params",
  "drone-power",
  "drone-spec",
- "glam",
+ "glam 0.34.4",
  "rand_chacha",
  "serde",
  "toml",
@@ -280,7 +280,7 @@ dependencies = [
  "drone-core",
  "drone-params",
  "drone-power",
- "glam",
+ "glam 0.34.4",
 ]
 
 [[package]]
@@ -291,7 +291,7 @@ dependencies = [
  "drone-params",
  "drone-power",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "parry3d-f64",
  "rand_chacha",
 ]
@@ -313,7 +313,7 @@ dependencies = [
  "drone-core",
  "drone-params",
  "dscol",
- "glam",
+ "glam 0.34.4",
 ]
 
 [[package]]
@@ -331,7 +331,7 @@ dependencies = [
  "drone-rules",
  "drone-runtime",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "map-check",
  "map-core",
  "map-format",
@@ -378,7 +378,7 @@ dependencies = [
  "drone-rules",
  "drone-runtime",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "libc",
  "libm",
  "map-format",
@@ -402,7 +402,7 @@ dependencies = [
  "blake3",
  "content-id",
  "doc-store",
- "glam",
+ "glam 0.34.4",
  "libc",
  "serde",
  "serde_json",
@@ -426,7 +426,7 @@ dependencies = [
  "blake3",
  "content-id",
  "drone-course",
- "glam",
+ "glam 0.34.4",
  "libm",
  "serde",
  "toml",
@@ -448,7 +448,7 @@ dependencies = [
  "drone-profile",
  "drone-rules",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "libc",
  "libm",
  "map-format",
@@ -735,13 +735,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "glam"
+version = "0.34.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
+
+[[package]]
 name = "glamx"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d74079318e3a077bd3d15faa90fde24fa37bb9f157f92f853e6019a15fd413"
 dependencies = [
  "approx",
- "glam",
+ "glam 0.33.12",
  "num-traits",
  "simba",
 ]
@@ -982,7 +988,7 @@ dependencies = [
  "drone-course",
  "drone-params",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "libm",
  "map-core",
  "map-format",
@@ -1001,7 +1007,7 @@ dependencies = [
  "doc-store",
  "drone-params",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "gltf",
  "libc",
  "map-check",
@@ -1022,7 +1028,7 @@ dependencies = [
  "content-id",
  "drone-course",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "libm",
  "schemars",
  "serde",
@@ -1048,7 +1054,7 @@ name = "map-render"
 version = "0.1.0"
 dependencies = [
  "drone-params",
- "glam",
+ "glam 0.34.4",
  "libm",
  "map-check",
  "map-core",
@@ -1845,7 +1851,7 @@ version = "0.1.0"
 dependencies = [
  "content-id",
  "dscol",
- "glam",
+ "glam 0.34.4",
  "map-core",
  "rand_chacha",
  "serde",
