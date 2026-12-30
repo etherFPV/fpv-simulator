@@ -160,9 +160,10 @@ for m in rust; do
     etape api-c-vol "$OLDPWD/scripts/essai-c.sh" vol &
     API=$!
     SITL_CODE=0 API_CODE=0 CODE=0
+    # `shapes_fly` (formes de l'atelier) se demande à part : plus d'une minute par forme, chemins en variables.
     etape sitl env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$OLDPWD/scripts/isoler.sh" \
       cargo nextest run --cargo-quiet --release --profile sitl --run-ignored only \
-      -E 'not binary_id(dscol::cost)' || SITL_CODE=$?
+      -E 'not binary_id(dscol::cost) and not test(/shapes_fly/)' || SITL_CODE=$?
     # Tous finis avant de juger : sinon des vols continuent après l'échec, sans verrou, et leur résultat est perdu.
     wait "$API" || API_CODE=$?
     wait "$VOLS" || CODE=$?

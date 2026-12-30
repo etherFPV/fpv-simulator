@@ -23,6 +23,8 @@ Au niveau complet, les vols de `api-c-vol` tournent ensemble, un programme et un
 
 Un essai qui demande Betaflight, Unreal ou plus de 5 s porte `#[ignore]` et n'est lancé qu'au niveau complet.
 
+L'essai `shapes_fly` de `hangar-core` (formes de l'atelier avec le vrai Betaflight) n'entre pas dans `verifier.sh complet` : plus d'une minute par forme. Il se demande à part : `FORMES_HEADLESS=… FORMES_BETAFLIGHT=… cargo test --release -p hangar-core shapes_fly -- --ignored --nocapture`.
+
 `scripts/composants.sh essai` (environ 1 min) contrôle ce qui accompagne le jeu empaqueté : ni chemin ni nom de la machine, licences complètes, glibc 2.28 au plus, recette de Betaflight suivie à la lettre, vol avec les fichiers livrés. À lancer avant un empaquetage ou quand une dépendance change.
 
 `scripts/controler-paquet.sh essai` (environ 20 s, sous le verrou d'Unreal) vérifie le contrôle « rien de privé » : un faux paquet propre est accepté, puis refusé une fois par règle. À lancer quand ce contrôle change.
